@@ -46,6 +46,8 @@ import CustomerSelfieModal from "./CustomerSelfieModal";
 import {
   sanitizeCustomerInput,
   isAllowedCustomerChar,
+  sanitizeAlphanumericWithSpaces,
+  isAllowedAlphanumericWithSpaces,
 } from "../../utils/sanitizeInput";
 
 export const GovernmentIdSection = ({
@@ -742,6 +744,48 @@ export const GovernmentIdSection = ({
     }
   };
 
+  // Prevent typing of any special characters in travel details inputs (letters, digits, spaces only)
+  const handleTravelInputBeforeInput = (e) => {
+    if (e.data && !isAllowedAlphanumericWithSpaces(e.data)) {
+      e.preventDefault();
+    }
+  };
+
+  // Sanitize text pasted into travel details inputs
+  const handleTravelInputPaste = (e, fieldName) => {
+    const pasted = e.clipboardData?.getData("text") || "";
+    const sanitized = sanitizeAlphanumericWithSpaces(pasted);
+    if (sanitized !== pasted) {
+      e.preventDefault();
+      const input = e.target;
+      const start = input.selectionStart ?? 0;
+      const end = input.selectionEnd ?? 0;
+      const current = input.value || "";
+      const updated =
+        current.slice(0, start) + sanitized + current.slice(end);
+      input.value = updated;
+      setValue(fieldName, updated, {
+        shouldValidate: true,
+        shouldDirty: true,
+      });
+      const newCursorPos = start + sanitized.length;
+      input.setSelectionRange?.(newCursorPos, newCursorPos);
+    }
+  };
+
+  // Sanitize value on change for travel details inputs (strips any special characters)
+  const handleTravelInputChange = (e, fieldName) => {
+    const raw = e.target.value;
+    const sanitized = sanitizeAlphanumericWithSpaces(raw);
+    if (sanitized !== raw) {
+      e.target.value = sanitized;
+    }
+    setValue(fieldName, sanitized, {
+      shouldValidate: true,
+      shouldDirty: true,
+    });
+  };
+
   // Handle typing in customer full name input
   const handleNameQueryChange = (val) => {
     const sanitizedVal = sanitizeCustomerInput(val);
@@ -795,6 +839,8 @@ export const GovernmentIdSection = ({
 
   // Handle typing in phone number input
   const handlePhoneQueryChange = (val) => {
+    const raw = val;
+    val = raw.replace(/\D/g, "");
     const isCleared = !val || !val.trim();
     const hadSelectedUser = Boolean(
       selectedCustomer &&
@@ -1600,6 +1646,8 @@ export const GovernmentIdSection = ({
             <div className="relative mt-1">
               <input
                 type="text"
+                inputMode="numeric"
+                pattern="[0-9]*"
                 placeholder="Enter customer phone number, or search..."
                 autoComplete="off"
                 value={
@@ -2227,6 +2275,9 @@ export const GovernmentIdSection = ({
                 {...register("flightNumber", {
                   required: "Ticket Number is required",
                 })}
+                onBeforeInput={handleTravelInputBeforeInput}
+                onPaste={(e) => handleTravelInputPaste(e, "flightNumber")}
+                onChange={(e) => handleTravelInputChange(e, "flightNumber")}
                 className={`${fieldCls(errors.flightNumber)} mt-1`}
               />
               <ErrorMsg message={errors.flightNumber?.message} />
@@ -2237,6 +2288,9 @@ export const GovernmentIdSection = ({
                 type="text"
                 placeholder="Destination"
                 {...register("destination")}
+                onBeforeInput={handleTravelInputBeforeInput}
+                onPaste={(e) => handleTravelInputPaste(e, "destination")}
+                onChange={(e) => handleTravelInputChange(e, "destination")}
                 className={`${fieldCls(errors.destination)} mt-1`}
               />
               <ErrorMsg message={errors.destination?.message} />
@@ -2276,6 +2330,9 @@ export const GovernmentIdSection = ({
                 type="text"
                 placeholder="Airways Name"
                 {...register("airwaysName")}
+                onBeforeInput={handleTravelInputBeforeInput}
+                onPaste={(e) => handleTravelInputPaste(e, "airwaysName")}
+                onChange={(e) => handleTravelInputChange(e, "airwaysName")}
                 className={`${fieldCls(errors.airwaysName)} mt-1`}
               />
               <ErrorMsg message={errors.airwaysName?.message} />
@@ -2286,6 +2343,9 @@ export const GovernmentIdSection = ({
                 type="text"
                 placeholder="PNR Number"
                 {...register("pnrNumber")}
+                onBeforeInput={handleTravelInputBeforeInput}
+                onPaste={(e) => handleTravelInputPaste(e, "pnrNumber")}
+                onChange={(e) => handleTravelInputChange(e, "pnrNumber")}
                 className={`${fieldCls(errors.pnrNumber)} mt-1`}
               />
               <ErrorMsg message={errors.pnrNumber?.message} />

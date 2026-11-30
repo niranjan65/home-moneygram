@@ -350,12 +350,36 @@ export const createMoneyTransfer = async (
 
       // Receiver Details
       receiver_address: form.receiver_address || null,
-      receiver_name: form.receiver_name || form.receiver_full_name || null,
+      receiver_name: form.beneficiary_name || form.receiver_name || form.receiver_full_name || null,
       receiver_address_line_2: form.receiver_address_line_2 || null,
       receiver_city: form.receiver_city || null,
       receiver_stateprovince: form.receiver_stateprovince || null,
       receiver_postal_code: form.receiver_postal_code || null,
-      receiver_country: form.receiver_country || null,
+      receiver_country: form.destination_country || form.receiver_country || null,
+
+      // Remittance Receiver / Sender Transaction Details
+      beneficiary_name: form.beneficiary_name || form.receiver_name || null,
+      destination_country: form.destination_country || form.receiver_country || null,
+      foreign_currency: form.foreign_currency || form.foreign_amount || null,
+      foreign_amount: form.foreign_amount || form.foreign_currency || null,
+      exchange_rate:
+        form.exchange_rate !== undefined && form.exchange_rate !== "" && !isNaN(Number(form.exchange_rate))
+          ? Number(form.exchange_rate)
+          : form.exchange_ate !== undefined && form.exchange_ate !== "" && !isNaN(Number(form.exchange_ate))
+            ? Number(form.exchange_ate)
+            : 0,
+      exchange_ate:
+        form.exchange_ate !== undefined && form.exchange_ate !== "" && !isNaN(Number(form.exchange_ate))
+          ? Number(form.exchange_ate)
+          : form.exchange_rate !== undefined && form.exchange_rate !== "" && !isNaN(Number(form.exchange_rate))
+            ? Number(form.exchange_rate)
+            : 0,
+      fees_charged:
+        form.fees_charged !== undefined && form.fees_charged !== "" && !isNaN(Number(form.fees_charged))
+          ? Number(form.fees_charged)
+          : 0,
+      sender_name: form.sender_name || null,
+      sent_country: form.sent_country || null,
 
       currency_denomination: enableCurrencyDenomination
         ? currencyDenomination

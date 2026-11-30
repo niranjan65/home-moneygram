@@ -31,6 +31,10 @@ import { useUser } from '../../../../context/UserContext';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
 import CustomerSelfieModal from '../../../../components/CustomerSelfieModal';
+import {
+  sanitizeAlphanumericWithSpaces,
+  isAllowedAlphanumericWithSpaces,
+} from '../../../../utils/sanitizeInput';
 
 export const GovernmentIdSection = ({
   exchangeType,
@@ -58,6 +62,48 @@ export const GovernmentIdSection = ({
     removeFile,
     handleFile
   } = useCustomer({ autoFillDocument: true });
+
+  // Prevent typing of any special characters in travel details inputs (letters, digits, spaces only)
+  const handleTravelInputBeforeInput = (e) => {
+    if (e.data && !isAllowedAlphanumericWithSpaces(e.data)) {
+      e.preventDefault();
+    }
+  };
+
+  // Sanitize text pasted into travel details inputs
+  const handleTravelInputPaste = (e, fieldName) => {
+    const pasted = e.clipboardData?.getData("text") || "";
+    const sanitized = sanitizeAlphanumericWithSpaces(pasted);
+    if (sanitized !== pasted) {
+      e.preventDefault();
+      const input = e.target;
+      const start = input.selectionStart ?? 0;
+      const end = input.selectionEnd ?? 0;
+      const current = input.value || "";
+      const updated =
+        current.slice(0, start) + sanitized + current.slice(end);
+      input.value = updated;
+      setValue(fieldName, updated, {
+        shouldValidate: true,
+        shouldDirty: true,
+      });
+      const newCursorPos = start + sanitized.length;
+      input.setSelectionRange?.(newCursorPos, newCursorPos);
+    }
+  };
+
+  // Sanitize value on change for travel details inputs (strips any special characters)
+  const handleTravelInputChange = (e, fieldName) => {
+    const raw = e.target.value;
+    const sanitized = sanitizeAlphanumericWithSpaces(raw);
+    if (sanitized !== raw) {
+      e.target.value = sanitized;
+    }
+    setValue(fieldName, sanitized, {
+      shouldValidate: true,
+      shouldDirty: true,
+    });
+  };
 
   const governmentId = watch('government_id');
   const idName = watch('idName');
@@ -1700,6 +1746,9 @@ export const GovernmentIdSection = ({
               <FieldLabel required icon={MapPin}>Destination</FieldLabel>
               <input type="text" placeholder="Destination"
                 {...register('destination', { required: 'Destination is required' })}
+                onBeforeInput={handleTravelInputBeforeInput}
+                onPaste={(e) => handleTravelInputPaste(e, 'destination')}
+                onChange={(e) => handleTravelInputChange(e, 'destination')}
                 className={`${fieldCls(errors.destination)} mt-1`} />
               <ErrorMsg message={errors.destination?.message} />
             </div>
@@ -1707,6 +1756,9 @@ export const GovernmentIdSection = ({
               <FieldLabel required icon={Plane}>Airways Name</FieldLabel>
               <input type="text" placeholder="Airways Name"
                 {...register('airwaysName', { required: 'Airways Name is required' })}
+                onBeforeInput={handleTravelInputBeforeInput}
+                onPaste={(e) => handleTravelInputPaste(e, 'airwaysName')}
+                onChange={(e) => handleTravelInputChange(e, 'airwaysName')}
                 className={`${fieldCls(errors.airwaysName)} mt-1`} />
               <ErrorMsg message={errors.airwaysName?.message} />
             </div>
@@ -1714,6 +1766,9 @@ export const GovernmentIdSection = ({
               <FieldLabel required icon={Hash}>Flight Number</FieldLabel>
               <input type="text" placeholder="Flight Number"
                 {...register('flightNumber', { required: 'Flight Number is required' })}
+                onBeforeInput={handleTravelInputBeforeInput}
+                onPaste={(e) => handleTravelInputPaste(e, 'flightNumber')}
+                onChange={(e) => handleTravelInputChange(e, 'flightNumber')}
                 className={`${fieldCls(errors.flightNumber)} mt-1`} />
               <ErrorMsg message={errors.flightNumber?.message} />
             </div>
@@ -1721,6 +1776,9 @@ export const GovernmentIdSection = ({
               <FieldLabel required icon={QrCode}>PNR Number</FieldLabel>
               <input type="text" placeholder="PNR Number"
                 {...register('pnrNumber', { required: 'PNR Number is required' })}
+                onBeforeInput={handleTravelInputBeforeInput}
+                onPaste={(e) => handleTravelInputPaste(e, 'pnrNumber')}
+                onChange={(e) => handleTravelInputChange(e, 'pnrNumber')}
                 className={`${fieldCls(errors.pnrNumber)} mt-1`} />
               <ErrorMsg message={errors.pnrNumber?.message} />
             </div>

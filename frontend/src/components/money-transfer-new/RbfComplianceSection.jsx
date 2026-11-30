@@ -152,7 +152,6 @@ export function RbfComplianceSection({
         setConfig(nextConfig);
         const allowed = nextConfig.purposes || [];
         if (purpose && !allowed.some(item => item.name === purpose)) handlePurposeChange('');
-        else if (!purpose && allowed.length === 1) setField('rbf_purpose', allowed[0].name);
       })
       .catch(err => setError(err.message));
   }, [transactionType, direction]);

@@ -720,10 +720,21 @@ const MoneyExchangeNew = () => {
           errorMsg = result.message;
         } else if (result?.error) {
           errorMsg = result.error;
+        } else if (result?._server_messages) {
+          try {
+            const messages = JSON.parse(result._server_messages);
+            errorMsg = messages.map((message) => {
+              try { return JSON.parse(message).message || message; }
+              catch { return message; }
+            }).join("\n");
+          } catch { errorMsg = result._server_messages; }
+        } else if (result?.exception) {
+          errorMsg = result.exception.split("\n").filter(Boolean).pop();
         } else if (result?.exc) {
           errorMsg = "Server processing error. Please verify input data.";
         }
-        alert("backend error:", errorMsg);
+        console.error("backend error:", errorMsg);
+        alert(errorMsg);
         return;
       }
 

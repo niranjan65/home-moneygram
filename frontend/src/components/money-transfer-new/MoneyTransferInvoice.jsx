@@ -155,6 +155,15 @@ export const MoneyTransferInvoiceDocument = ({ invoiceData }) => {
   const contactEmail = d.contact_email || d.email || '';
   const contactMobile = d.contact_mobile || d.phone || d.mobile || d.mobile_no || '';
 
+  // Remittance receiver / sender details
+  const beneficiaryName = d.beneficiary_name || d.receiver_name || '';
+  const destinationCountry = d.destination_country || '';
+  const foreignCurrency = d.foreign_currency || d.foreign_amount || '';
+  const exchangeRate = d.exchange_rate || d.exchange_ate || '';
+  const feesCharged = d.fees_charged || '';
+  const senderName = d.sender_name || '';
+  const sentCountry = d.sent_country || '';
+
   // Transaction type: Send / Receive
   const transactionType = (d.transfer_type || d.transaction_type || 'Send').toUpperCase();
 
@@ -325,6 +334,72 @@ export const MoneyTransferInvoiceDocument = ({ invoiceData }) => {
           </div>
         </div>
       </div>
+
+      {/* ── Receiver / Sender Transaction Details ───────────────────────── */}
+      {(beneficiaryName || senderName || foreignCurrency || destinationCountry || sentCountry) && (
+        <div className="bg-slate-50 p-3.5 rounded-lg border border-slate-100 mb-4">
+          <h3 className="text-[10px] font-bold uppercase text-blue-600 mb-2 tracking-wider">
+            {transactionType === 'RECEIVE' ? 'Sender Details' : 'Receiver Details'}
+          </h3>
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-3 text-xs">
+            {transactionType === 'RECEIVE' ? (
+              <>
+                {senderName && (
+                  <div>
+                    <span className="text-slate-500 font-medium block text-[10px] uppercase">Sender Name:</span>
+                    <span className="font-semibold text-slate-900 break-words">{senderName}</span>
+                  </div>
+                )}
+                {sentCountry && (
+                  <div>
+                    <span className="text-slate-500 font-medium block text-[10px] uppercase">Sent Country:</span>
+                    <span className="font-semibold text-slate-900 break-words">{sentCountry}</span>
+                  </div>
+                )}
+                {foreignCurrency && (
+                  <div>
+                    <span className="text-slate-500 font-medium block text-[10px] uppercase">Foreign Currency:</span>
+                    <span className="font-semibold text-slate-900 font-mono">{foreignCurrency}</span>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                {beneficiaryName && (
+                  <div>
+                    <span className="text-slate-500 font-medium block text-[10px] uppercase">Beneficiary Name:</span>
+                    <span className="font-semibold text-slate-900 break-words">{beneficiaryName}</span>
+                  </div>
+                )}
+                {destinationCountry && (
+                  <div>
+                    <span className="text-slate-500 font-medium block text-[10px] uppercase">Destination Country:</span>
+                    <span className="font-semibold text-slate-900 break-words">{destinationCountry}</span>
+                  </div>
+                )}
+                {foreignCurrency && (
+                  <div>
+                    <span className="text-slate-500 font-medium block text-[10px] uppercase">Foreign Currency:</span>
+                    <span className="font-semibold text-slate-900 font-mono">{foreignCurrency}</span>
+                  </div>
+                )}
+                {exchangeRate ? (
+                  <div>
+                    <span className="text-slate-500 font-medium block text-[10px] uppercase">Exchange Rate:</span>
+                    <span className="font-semibold text-slate-900 font-mono">{exchangeRate}</span>
+                  </div>
+                ) : null}
+                {feesCharged ? (
+                  <div>
+                    <span className="text-slate-500 font-medium block text-[10px] uppercase">Fees Charged:</span>
+                    <span className="font-semibold text-slate-900 font-mono">{fmt(feesCharged)}</span>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ── Multi-Leg Distribution Payout (Split Remittance) ── */}
       {isSplitPayout && (

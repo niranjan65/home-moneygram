@@ -606,7 +606,7 @@ export default function VaultTransfer() {
     } catch (err) {
       console.error("Transfer error:", err);
       const msg = err.response?.data?.message || err.message || "Failed to create transfer.";
-      alert("Transfer Error: " + msg);
+      console.error("Transfer Error: " + msg);
     } finally {
       setIsSubmitting(false);
     }

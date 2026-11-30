@@ -149,7 +149,30 @@ export function extractMoneyTransferPrefill(lastTx) {
   const updates = {};
 
   // Receiver details
-  if (lastTx.receiver_name) updates.receiver_name = lastTx.receiver_name;
+  if (lastTx.beneficiary_name || lastTx.receiver_name) {
+    updates.beneficiary_name = lastTx.beneficiary_name || lastTx.receiver_name;
+    updates.receiver_name = lastTx.beneficiary_name || lastTx.receiver_name;
+  }
+  if (lastTx.destination_country) updates.destination_country = lastTx.destination_country;
+  if (lastTx.sender_name) updates.sender_name = lastTx.sender_name;
+  if (lastTx.sent_country) updates.sent_country = lastTx.sent_country;
+  if (lastTx.foreign_currency !== undefined && lastTx.foreign_currency !== null) {
+    updates.foreign_currency = lastTx.foreign_currency;
+  }
+  if (lastTx.foreign_amount !== undefined && lastTx.foreign_amount !== null) {
+    updates.foreign_amount = lastTx.foreign_amount;
+    if (updates.foreign_currency === undefined) updates.foreign_currency = lastTx.foreign_amount;
+  }
+  if (lastTx.exchange_rate !== undefined && lastTx.exchange_rate !== null) {
+    updates.exchange_rate = lastTx.exchange_rate;
+  }
+  if (lastTx.exchange_ate !== undefined && lastTx.exchange_ate !== null) {
+    updates.exchange_ate = lastTx.exchange_ate;
+    if (updates.exchange_rate === undefined) updates.exchange_rate = lastTx.exchange_ate;
+  }
+  if (lastTx.fees_charged !== undefined && lastTx.fees_charged !== null) {
+    updates.fees_charged = lastTx.fees_charged;
+  }
 
   if (lastTx.receiver_address) updates.receiver_address = lastTx.receiver_address;
   if (lastTx.receiver_address_line_2) updates.receiver_address_line_2 = lastTx.receiver_address_line_2;

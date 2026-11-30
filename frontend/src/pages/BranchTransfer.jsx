@@ -336,7 +336,7 @@ export default function BranchTransfer() {
         ? mapRowsToItems(fjdDenomRowsRef.current, fjdItemsList, "FJD")
         : [];
     } catch (error) {
-      alert(error.message);
+      console.error(error.message);
       return;
     }
 
@@ -391,7 +391,12 @@ export default function BranchTransfer() {
         .replace(/<[^>]*>/g, " ")
         .replace(/\s+/g, " ")
         .trim();
-      setErrorMsg(msg);
+      if (msg.includes('ValidationError')) {
+        setErrorMsg(msg.replace('frappe.exceptions.ValidationError: ', ''))
+      } else {
+
+        setErrorMsg('Internal Server Error!');
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -634,8 +639,8 @@ export default function BranchTransfer() {
                               fjdDenomRowsRef.current = [];
                             }}
                             className={`px-4 py-2.5 rounded-xl text-label font-semibold transition-all shrink-0 cursor-pointer border flex items-center gap-1.5 ${isActive
-                                ? "bg-[#E00000] text-white border-[#E00000] shadow-sm"
-                                : "bg-gray-50 text-gray-700 border-gray-200 hover:border-gray-300 hover:bg-gray-100"
+                              ? "bg-[#E00000] text-white border-[#E00000] shadow-sm"
+                              : "bg-gray-50 text-gray-700 border-gray-200 hover:border-gray-300 hover:bg-gray-100"
                               }`}
                           >
                             <span>{c.code}</span>
@@ -773,10 +778,10 @@ export default function BranchTransfer() {
                                   <div
                                     key={item.item_code}
                                     className={`p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-3 ${count > 0
-                                        ? "bg-red-50/40 border-red-200 shadow-2xs"
-                                        : outOfStock
-                                          ? "bg-gray-50 border-gray-100 opacity-60"
-                                          : "bg-white border-gray-200 hover:border-gray-300"
+                                      ? "bg-red-50/40 border-red-200 shadow-2xs"
+                                      : outOfStock
+                                        ? "bg-gray-50 border-gray-100 opacity-60"
+                                        : "bg-white border-gray-200 hover:border-gray-300"
                                       }`}
                                   >
                                     <div className="flex items-center justify-between">
@@ -849,10 +854,10 @@ export default function BranchTransfer() {
                                   <div
                                     key={item.item_code}
                                     className={`p-3.5 rounded-2xl border transition-all flex flex-col justify-between gap-3 ${count > 0
-                                        ? "bg-red-50/40 border-red-200 shadow-2xs"
-                                        : outOfStock
-                                          ? "bg-gray-50 border-gray-100 opacity-60"
-                                          : "bg-white border-gray-200 hover:border-gray-300"
+                                      ? "bg-red-50/40 border-red-200 shadow-2xs"
+                                      : outOfStock
+                                        ? "bg-gray-50 border-gray-100 opacity-60"
+                                        : "bg-white border-gray-200 hover:border-gray-300"
                                       }`}
                                   >
                                     <div className="flex items-center justify-between">

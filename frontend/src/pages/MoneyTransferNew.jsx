@@ -791,7 +791,20 @@ const MoneyTransferNew = () => {
   const { potOptions, loading: potLoading, error: potError } = useAppConfiguration();
   const [metaFields, setMetaFields] = useState([]);
   const navigate = useNavigate();
-  const [form, setForm] = useState({ transfer_type: launchTransferType, oet_code: "18" });
+  const [form, setForm] = useState({
+    transfer_type: launchTransferType,
+    oet_code: "",
+    risk_level: "",
+    beneficiary_name: "",
+    destination_country: "",
+    foreign_currency: "",
+    foreign_amount: "",
+    exchange_rate: "",
+    exchange_ate: "",
+    fees_charged: "",
+    sender_name: "",
+    sent_country: "",
+  });
 
 
   const [currencyDenominationRows, setCurrencyDenominationRows] = useState([]);
@@ -1053,8 +1066,17 @@ const MoneyTransferNew = () => {
     setForm((prev) => ({
       transfer_type: defaultType,
       risk_level: "",
-      oet_code: "18",
+      oet_code: "",
       documents: [],
+      beneficiary_name: "",
+      destination_country: "",
+      foreign_currency: "",
+      foreign_amount: "",
+      exchange_rate: "",
+      exchange_ate: "",
+      fees_charged: "",
+      sender_name: "",
+      sent_country: "",
       ...(preserveAmount && prev?.amount ? { amount: prev.amount } : {}),
     }));
     setSelectedCustomer(null);
@@ -1478,7 +1500,7 @@ const MoneyTransferNew = () => {
         label: "OET Code",
         fieldtype: "Data",
         reqd: 1,
-        default: "18",
+        default: "",
       };
       if (refIdx !== -1) {
         fields = [
@@ -1734,7 +1756,7 @@ const MoneyTransferNew = () => {
       }
     }
 
-    if (key === "phone_number" || key === "tin_number") {
+    if (key === "phone_number" || key === "tin_number" || key === "reference_number") {
       value = typeof value === "string" ? value.replace(/\D/g, "") : value;
     }
 
@@ -1873,19 +1895,11 @@ const MoneyTransferNew = () => {
             .map((s) => s.trim())
             .filter(Boolean)[0] || "Send";
 
-        const riskField = fields.find((f) => f.fieldname === "risk_level");
-        const defaultRisk =
-          riskField?.options
-            ?.split("\n")
-            .map((s) => s.trim())
-            .filter(Boolean)
-            .find((o) => o === "Low") || "Low";
-
         setForm((prev) => ({
-          transfer_type: prev.transfer_type || defaultType,
-          risk_level: prev.risk_level || defaultRisk,
           ...prev,
-          oet_code: prev.oet_code || "18",
+          transfer_type: prev.transfer_type || defaultType,
+          risk_level: prev.risk_level || "",
+          oet_code: prev.oet_code || "",
         }));
 
         console.log("✅ FIELDS:", data.data.fields);
@@ -2062,15 +2076,23 @@ const MoneyTransferNew = () => {
       id_expiry_date: c.custom_id_expiry_date || "",
       id_issue_country: c.custom_id_issue_country || "",
       id_issue_state: c.custom_id_issue_stateprovince || "",
-      risk_level: c.custom_risk_level || c.risk_level || "Low",
+      risk_level: c.custom_risk_level || c.risk_level || "",
       receiver_name: "",
+      beneficiary_name: "",
+      destination_country: "",
+      foreign_currency: "",
+      foreign_amount: "",
+      exchange_rate: "",
+      exchange_ate: "",
+      fees_charged: "",
+      sender_name: "",
+      sent_country: "",
       receiver_address: "",
       receiver_address_line_2: "",
       receiver_city: "",
       receiver_stateprovince: "",
       receiver_postal_code: "",
       receiver_country: "",
-      destination_country: "",
       rbf_purpose: "",
       rbf_source_of_funds: "",
       rbf_nationality_type: "",
@@ -2201,16 +2223,16 @@ const MoneyTransferNew = () => {
               "",
             phone_number:
               (customer.mobile_no ||
-              customer.phone_number ||
-              customer.phone ||
-              customer.custom_contact_number ||
-              customer.contact_number ||
-              phoneVal ||
-              "").replace(/\D/g, ""),
+                customer.phone_number ||
+                customer.phone ||
+                customer.custom_contact_number ||
+                customer.contact_number ||
+                phoneVal ||
+                "").replace(/\D/g, ""),
             tin_number:
               (customer.custom_tin_number ||
-              customer.tin_number ||
-              "").replace(/\D/g, ""),
+                customer.tin_number ||
+                "").replace(/\D/g, ""),
             id_issue_date:
               customer.custom_id_issue_date ||
               customer.id_issue_date ||
@@ -2222,7 +2244,7 @@ const MoneyTransferNew = () => {
             risk_level:
               customer.custom_risk_level ||
               customer.risk_level ||
-              "Low",
+              "",
           };
         });
 
@@ -2284,9 +2306,10 @@ const MoneyTransferNew = () => {
           ...previous,
           amount: data.amount,
           currency: data.currency,
-          destination_country: data.destination_country,
+          destination_country: data.destination_country || previous.destination_country,
           receive_currency: data.receive_currency,
           receiver_name: data.receiver_name,
+          beneficiary_name: data.beneficiary_name || data.receiver_name || previous.beneficiary_name,
           purpose_of_transaction: data.purpose_of_transaction,
           source_of_funds: data.source_of_funds,
           remarks: data.remarks,
@@ -2445,18 +2468,18 @@ const MoneyTransferNew = () => {
 
             phone_number:
               (customer.phone_number ||
-              customer.custom_contact_number ||
-              customer.contact_number ||
-              customer.mobile_no ||
-              customer.phone ||
-              prev.phone_number ||
-              "").replace(/\D/g, ""),
+                customer.custom_contact_number ||
+                customer.contact_number ||
+                customer.mobile_no ||
+                customer.phone ||
+                prev.phone_number ||
+                "").replace(/\D/g, ""),
 
             tin_number:
               (customer.custom_tin_number ||
-              customer.tin_number ||
-              prev.tin_number ||
-              "").replace(/\D/g, ""),
+                customer.tin_number ||
+                prev.tin_number ||
+                "").replace(/\D/g, ""),
 
             occupation:
               customer.custom_occupation ||
@@ -2480,7 +2503,7 @@ const MoneyTransferNew = () => {
               customer.custom_risk_level ||
               customer.risk_level ||
               prev.risk_level ||
-              "Low",
+              "",
 
             country:
               customer.custom_country ||
@@ -2978,6 +3001,8 @@ const MoneyTransferNew = () => {
       if (
         f.fieldname === "customer_id" ||
         f.fieldname === "documents" ||
+        f.fieldname === "beneficiary_name" ||
+        f.fieldname === "sender_name" ||
         f.fieldtype === "Section Break" ||
         !f.reqd ||
         !shouldShowField(f)
@@ -3008,7 +3033,7 @@ const MoneyTransferNew = () => {
       });
     });
 
-    // 3. Fallback core fields to ensure standard required fields are tracked even before metaFields load
+    // 4. Fallback core fields to ensure standard required fields are tracked even before metaFields load
     const standardCore = [
       { fieldname: "full_name", label: "Full Name" },
       { fieldname: "dob", label: "Date of Birth" },
@@ -3040,6 +3065,22 @@ const MoneyTransferNew = () => {
         });
       }
     });
+
+    // 5. Transfer-type dependent required party name:
+    const activeTransferType = form.transfer_type || "Send";
+    if (activeTransferType === "Send") {
+      fields.push({
+        fieldname: "beneficiary_name",
+        label: "Beneficiary Name",
+        isFilled: Boolean(form.beneficiary_name && String(form.beneficiary_name).trim()),
+      });
+    } else if (activeTransferType === "Receive") {
+      fields.push({
+        fieldname: "sender_name",
+        label: "Sender Name",
+        isFilled: Boolean(form.sender_name && String(form.sender_name).trim()),
+      });
+    }
 
     // 4. If cash denomination is enabled, verify it is balanced
     const denominationsEnabled =
@@ -3090,14 +3131,6 @@ const MoneyTransferNew = () => {
         ?.split("\n")
         .map((s) => s.trim())
         .filter(Boolean)[0] || "Send";
-    const riskField = metaFields.find((f) => f.fieldname === "risk_level");
-    const defaultRisk =
-      riskField?.options
-        ?.split("\n")
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .find((o) => o === "Low") || "Low";
-
     setForm((prev) => ({
       ...prev,
       customer: "",
@@ -3130,6 +3163,15 @@ const MoneyTransferNew = () => {
       id_issue_state: "",
       risk_level: "",
       documents: [],
+      beneficiary_name: "",
+      destination_country: "",
+      foreign_currency: "",
+      foreign_amount: "",
+      exchange_rate: "",
+      exchange_ate: "",
+      fees_charged: "",
+      sender_name: "",
+      sent_country: "",
     }));
   };
 
@@ -3273,7 +3315,7 @@ const MoneyTransferNew = () => {
         info?.remarks ||
         "",
       name: transfer.name || info?.transaction || "",
-      oet_code: transfer.oet_code || form.oet_code || "18",
+      oet_code: transfer.oet_code || form.oet_code || "",
       transfer_type: transferType,
       transaction_type: transferType,
       enable_currency_denomination: isDenomEnabled ? 1 : 0,
@@ -3287,6 +3329,15 @@ const MoneyTransferNew = () => {
       rounded_total: amount,
       total_taxes_and_charges: Number(transfer.total_taxes_and_charges || 0),
       items: rows,
+      beneficiary_name: transfer.beneficiary_name || form.beneficiary_name || transfer.receiver_name || form.receiver_name || "",
+      destination_country: transfer.destination_country || form.destination_country || "",
+      foreign_currency: transfer.foreign_currency ?? transfer.foreign_amount ?? form.foreign_currency ?? form.foreign_amount ?? "",
+      foreign_amount: transfer.foreign_amount ?? transfer.foreign_currency ?? form.foreign_amount ?? form.foreign_currency ?? "",
+      exchange_rate: transfer.exchange_rate ?? transfer.exchange_ate ?? form.exchange_rate ?? form.exchange_ate ?? "",
+      exchange_ate: transfer.exchange_ate ?? transfer.exchange_rate ?? form.exchange_ate ?? form.exchange_rate ?? "",
+      fees_charged: transfer.fees_charged ?? form.fees_charged ?? "",
+      sender_name: transfer.sender_name || form.sender_name || "",
+      sent_country: transfer.sent_country || form.sent_country || "",
     };
   };
 
@@ -3436,7 +3487,13 @@ const MoneyTransferNew = () => {
     }
 
     usableFields.forEach((field) => {
-      if (field.fieldtype === "Section Break" || !field.reqd || !shouldShowField(field)) return;
+      if (
+        field.fieldtype === "Section Break" ||
+        !field.reqd ||
+        !shouldShowField(field) ||
+        field.fieldname === "beneficiary_name" ||
+        field.fieldname === "sender_name"
+      ) return;
 
       const value = form[field.fieldname];
       const isEmpty =
@@ -3466,6 +3523,17 @@ const MoneyTransferNew = () => {
       }
     });
 
+    const activeTransferType = form.transfer_type || "Send";
+    if (activeTransferType === "Send") {
+      if (!form.beneficiary_name || !String(form.beneficiary_name).trim()) {
+        errors.beneficiary_name = "Beneficiary Name is required.";
+      }
+    } else if (activeTransferType === "Receive") {
+      if (!form.sender_name || !String(form.sender_name).trim()) {
+        errors.sender_name = "Sender Name is required.";
+      }
+    }
+
     if (!form.dob || !String(form.dob).trim()) {
       errors.dob = "Date of birth is required.";
     } else if (isFutureDate(form.dob)) {
@@ -3480,6 +3548,11 @@ const MoneyTransferNew = () => {
       errors.tin_number = "TIN number is required.";
     } else if (!/^\d+$/.test(String(form.tin_number).trim())) {
       errors.tin_number = "TIN number must contain numbers only.";
+    }
+    if (!form.reference_number || !String(form.reference_number).trim()) {
+      errors.reference_number = "Reference number is required.";
+    } else if (!/^\d+$/.test(String(form.reference_number).trim())) {
+      errors.reference_number = "Reference number must contain numbers only.";
     }
 
     // Check government ID expiry date validity
@@ -3541,6 +3614,9 @@ const MoneyTransferNew = () => {
 
     if (!form.oet_code || !String(form.oet_code).trim()) {
       errors.oet_code = "OET Code is required.";
+    }
+    if (!form.risk_level || !String(form.risk_level).trim()) {
+      errors.risk_level = "Risk level is required.";
     }
 
     const errorKeys = Object.keys(errors);
@@ -3678,7 +3754,7 @@ const MoneyTransferNew = () => {
             <div className="relative min-w-0">
               <select
                 className={`${getInputStyle("oet_code")} appearance-none pr-10 cursor-pointer`}
-                value={form.oet_code ?? "18"}
+                value={form.oet_code || ""}
                 disabled={isFormLocked}
                 onChange={(e) => handleChange("oet_code", e.target.value)}
               >
@@ -3712,8 +3788,9 @@ const MoneyTransferNew = () => {
         const isFullName = field.fieldname === "full_name";
         const isPhoneNumber = field.fieldname === "phone_number";
         const isTinNumber = field.fieldname === "tin_number";
+        const isReferenceNumber = field.fieldname === "reference_number";
 
-        if (isTinNumber) {
+        if (isTinNumber || isReferenceNumber) {
           return (
             <div key={field.fieldname} id={`field-${field.fieldname}`} data-fieldname={field.fieldname} className="min-w-0">
               {renderLabel(field)}
@@ -4442,8 +4519,13 @@ const MoneyTransferNew = () => {
                       </span>
                       <input
                         className="inp"
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
                         value={form.reference_number || ""}
-                        onChange={(e) => handleChange("reference_number", e.target.value)}
+                        onChange={(e) => handleNumberInput("reference_number", e)}
+                        onBeforeInput={handleNumberBeforeInput}
+                        onPaste={(e) => handleNumberPaste("reference_number", e)}
                         placeholder="e.g. 1234567890"
                       />
                       {renderFieldError("reference_number")}
@@ -4457,7 +4539,7 @@ const MoneyTransferNew = () => {
                       </span>
                       <select
                         className="inp"
-                        value={form.oet_code || "18"}
+                        value={form.oet_code || ""}
                         disabled={isFormLocked}
                         onChange={(e) => handleChange("oet_code", e.target.value)}
                       >
@@ -4634,9 +4716,11 @@ const MoneyTransferNew = () => {
                       </span>
                       <select
                         className="inp"
-                        value={form.risk_level || "Low"}
+                        value={form.risk_level || ""}
+                        disabled={isFormLocked}
                         onChange={(e) => handleChange("risk_level", e.target.value)}
                       >
+                        <option value="" disabled>Select Risk Level</option>
                         <option value="Low">Low Risk</option>
                         <option value="Medium">Medium Risk</option>
                         <option value="High">High Risk</option>
@@ -4652,7 +4736,9 @@ const MoneyTransferNew = () => {
                     ) : (
                       <span className="chip">New Customer</span>
                     )}
-                    <span className="chip">Risk: {form.risk_level || "Medium"}</span>
+                    {form.risk_level ? (
+                      <span className="chip">Risk: {form.risk_level}</span>
+                    ) : null}
                     {idExpiryStatus.isExpired && (
                       <span className="chip warn">⚠️ ID Expired</span>
                     )}
@@ -4758,9 +4844,205 @@ const MoneyTransferNew = () => {
                   </div>
                 </div>
 
-                {/* ── SECTION 3: COMPLIANCE REVIEW ── */}
+                {/* ── SECTION 3: RECEIVER / SENDER DETAILS ── */}
+                <div
+                  id={form.transfer_type === "Receive" ? "field-sender_name" : "field-beneficiary_name"}
+                  className="sec"
+                >
+                  <h2 className="h">
+                    <span className="n">3</span>
+                    {form.transfer_type === "Receive" ? "Sender Details" : "Receiver Details"}
+                  </h2>
+
+                  {form.transfer_type === "Receive" ? (
+                    /* SENDER DETAILS (for Receive) */
+                    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                      <div className="g2">
+                        <label id="field-sender_name">
+                          <span className="lbl">
+                            Sender Name <span className="text-[#E00000] ml-0.5">*</span>
+                          </span>
+                          <input
+                            className={`inp ${fieldErrors?.sender_name ? "!border-danger ring-1 ring-danger" : ""}`}
+                            type="text"
+                            value={form.sender_name || ""}
+                            onChange={(e) => handleChange("sender_name", e.target.value)}
+                            placeholder="Full Name of Sender"
+                            disabled={isFormLocked}
+                          />
+                          {renderFieldError("sender_name")}
+                        </label>
+
+                        <label id="field-sent_country">
+                          <span className="lbl">Sent Country</span>
+                          <input
+                            className="inp"
+                            type="text"
+                            list="mt-countries-list"
+                            value={form.sent_country || ""}
+                            onChange={(e) => handleChange("sent_country", e.target.value)}
+                            placeholder="e.g. Australia, New Zealand, United States"
+                            disabled={isFormLocked}
+                          />
+                          <datalist id="mt-countries-list">
+                            {(linkOptionsMap["Country"] || []).map((c) => (
+                              <option key={c.value} value={c.label || c.value} />
+                            ))}
+                          </datalist>
+                          {renderFieldError("sent_country")}
+                        </label>
+                      </div>
+
+                      <div className="g2">
+                        <label id="field-foreign_currency">
+                          <span className="lbl">Foreign Currency</span>
+                          <input
+                            id="input-foreign-currency-receive"
+                            type="text"
+                            list="mt-currencies-list"
+                            className={`inp uppercase font-mono ${fieldErrors?.foreign_currency ? "!border-danger ring-1 ring-danger" : ""}`}
+                            value={form.foreign_currency ?? form.foreign_amount ?? ""}
+                            onChange={(e) => {
+                              const code = e.target.value.toUpperCase();
+                              handleChange("foreign_currency", code);
+                              handleChange("foreign_amount", code);
+                            }}
+                            placeholder="e.g. USD, AUD, EUR, PHP"
+                            maxLength={10}
+                            disabled={isFormLocked}
+                          />
+                          <datalist id="mt-currencies-list">
+                            {(linkOptionsMap["Currency"] || [
+                              { value: "USD", label: "USD - US Dollar" },
+                              { value: "AUD", label: "AUD - Australian Dollar" },
+                              { value: "NZD", label: "NZD - New Zealand Dollar" },
+                              { value: "EUR", label: "EUR - Euro" },
+                              { value: "GBP", label: "GBP - British Pound" },
+                              { value: "CAD", label: "CAD - Canadian Dollar" },
+                              { value: "PHP", label: "PHP - Philippine Peso" },
+                              { value: "INR", label: "INR - Indian Rupee" },
+                              { value: "FJD", label: "FJD - Fiji Dollar" },
+                              { value: "JPY", label: "JPY - Japanese Yen" },
+                              { value: "CNY", label: "CNY - Chinese Yuan" },
+                              { value: "SGD", label: "SGD - Singapore Dollar" },
+                              { value: "PGK", label: "PGK - PNG Kina" },
+                              { value: "SBD", label: "SBD - Solomon Islands Dollar" },
+                              { value: "VUV", label: "VUV - Vanuatu Vatu" },
+                              { value: "WST", label: "WST - Samoan Tala" },
+                              { value: "TOP", label: "TOP - Tongan Paʻanga" },
+                            ]).map((c) => (
+                              <option key={c.value} value={c.value}>
+                                {c.label || c.value}
+                              </option>
+                            ))}
+                          </datalist>
+                          {renderFieldError("foreign_currency")}
+                        </label>
+                      </div>
+                    </div>
+                  ) : (
+                    /* RECEIVER DETAILS (for Send) */
+                    <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+                      <div className="g2">
+                        <label id="field-beneficiary_name">
+                          <span className="lbl">
+                            Beneficiary Name <span className="text-[#E00000] ml-0.5">*</span>
+                          </span>
+                          <input
+                            className={`inp ${fieldErrors?.beneficiary_name ? "!border-danger ring-1 ring-danger" : ""}`}
+                            type="text"
+                            value={form.beneficiary_name || ""}
+                            onChange={(e) => {
+                              handleChange("beneficiary_name", e.target.value);
+                              handleChange("receiver_name", e.target.value);
+                            }}
+                            placeholder="Full Name of Beneficiary"
+                            disabled={isFormLocked}
+                          />
+                          {renderFieldError("beneficiary_name")}
+                        </label>
+
+                        <label id="field-destination_country">
+                          <span className="lbl">Destination Country</span>
+                          <input
+                            className="inp"
+                            type="text"
+                            list="mt-countries-list"
+                            value={form.destination_country || ""}
+                            onChange={(e) => handleChange("destination_country", e.target.value)}
+                            placeholder="e.g. Philippines, India, United States"
+                            disabled={isFormLocked}
+                          />
+                          <datalist id="mt-countries-list">
+                            {(linkOptionsMap["Country"] || []).map((c) => (
+                              <option key={c.value} value={c.label || c.value} />
+                            ))}
+                          </datalist>
+                          {renderFieldError("destination_country")}
+                        </label>
+                      </div>
+
+                      <div className="g2">
+                        <label id="field-foreign_currency">
+                          <span className="lbl">Foreign Currency</span>
+                          <input
+                            id="input-foreign-currency-send"
+                            type="text"
+                            list="mt-currencies-list"
+                            className={`inp uppercase font-mono ${fieldErrors?.foreign_currency ? "!border-danger ring-1 ring-danger" : ""}`}
+                            value={form.foreign_currency ?? form.foreign_amount ?? ""}
+                            onChange={(e) => {
+                              const code = e.target.value.toUpperCase();
+                              handleChange("foreign_currency", code);
+                              handleChange("foreign_amount", code);
+                            }}
+                            placeholder="e.g. USD, AUD, EUR, PHP"
+                            maxLength={10}
+                            disabled={isFormLocked}
+                          />
+                          {renderFieldError("foreign_currency")}
+                        </label>
+
+                        <label id="field-exchange_rate">
+                          <span className="lbl">Exchange Rate</span>
+                          <CurrencyInput
+                            id="input-exchange-rate"
+                            className={`inp ${fieldErrors?.exchange_rate ? "!border-danger ring-1 ring-danger" : ""}`}
+                            value={form.exchange_rate ?? form.exchange_ate ?? ""}
+                            onChange={(e) => {
+                              handleChange("exchange_rate", e.target.value);
+                              handleChange("exchange_ate", e.target.value);
+                            }}
+                            placeholder="0.0000"
+                            maxDecimals={6}
+                            disabled={isFormLocked}
+                          />
+                          {renderFieldError("exchange_rate")}
+                        </label>
+                      </div>
+
+                      <div className="g2">
+                        <label id="field-fees_charged">
+                          <span className="lbl">Fees Charged</span>
+                          <CurrencyInput
+                            id="input-fees-charged"
+                            className={`inp ${fieldErrors?.fees_charged ? "!border-danger ring-1 ring-danger" : ""}`}
+                            value={form.fees_charged || ""}
+                            onChange={(e) => handleChange("fees_charged", e.target.value)}
+                            placeholder="0.00"
+                            maxDecimals={4}
+                            disabled={isFormLocked}
+                          />
+                          {renderFieldError("fees_charged")}
+                        </label>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* ── SECTION 4: COMPLIANCE REVIEW ── */}
                 <div id="field-documents" className="sec">
-                  <h2 className="h"><span className="n">3</span>Compliance review</h2>
+                  <h2 className="h"><span className="n">4</span>Compliance review</h2>
 
                   {isComplianceEmpty ? (
                     <div className="info" style={{ padding: "16px", borderRadius: "10px", fontSize: "14px", lineHeight: 1.5 }}>
@@ -4787,7 +5069,7 @@ const MoneyTransferNew = () => {
                       exchangeType={form.transfer_type || "Send"}
                       currency="FJD"
                       customerId={form.customer_id || form.customer}
-                      recipientName={form.receiver_name}
+                      recipientName={form.beneficiary_name || form.receiver_name}
                       value={form}
                       onChange={setForm}
                       onAssessmentChange={setComplianceAssessment}
@@ -4799,9 +5081,9 @@ const MoneyTransferNew = () => {
                   </div>
                 </div>
 
-                {/* ── SECTION 4: CASH DENOMINATION (SETTLEMENT) ── */}
+                {/* ── SECTION 5: CASH DENOMINATION (SETTLEMENT) ── */}
                 <div className={`sec ${form.transfer_type == 'Send' ? 'hidden' : ''}`}>
-                  <h2 className="h"><span className="n">4</span>Cash Denomination</h2>
+                  <h2 className="h"><span className="n">5</span>Cash Denomination</h2>
                   <label className="chk" style={{ cursor: "pointer", userSelect: "none" }}>
                     <input
                       type="checkbox"
@@ -4908,7 +5190,7 @@ const MoneyTransferNew = () => {
                   </div>
                 </div>
 
-                <div style={{ marginTop: "12px" }}>
+                {/* <div style={{ marginTop: "12px" }}>
                   {hasMissingComplianceDocs ? (
                     <span className="chip warn">Compliance review</span>
                   ) : idExpiryStatus.isExpired ? (
@@ -4918,7 +5200,7 @@ const MoneyTransferNew = () => {
                   ) : (
                     <span className="chip ok">✓ Verified</span>
                   )}
-                </div>
+                </div> */}
               </div>
 
               {/* CARD 3: READY TO SUBMIT */}
@@ -4966,6 +5248,22 @@ const MoneyTransferNew = () => {
                     {(form.amount && form.reference_number) ? "✓" : ""}
                   </span>
                   <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Transfer details</span>
+                </div>
+
+                <div
+                  className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => scrollToErrorField(form.transfer_type === "Receive" ? "sender_name" : "beneficiary_name")}
+                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToErrorField(form.transfer_type === "Receive" ? "sender_name" : "beneficiary_name")}
+                  title={form.transfer_type === "Receive" ? "Jump to Sender details" : "Jump to Receiver details"}
+                >
+                  <span className={`dot ${(form.transfer_type === "Receive" ? Boolean(form.sender_name && String(form.sender_name).trim()) : Boolean(form.beneficiary_name && String(form.beneficiary_name).trim())) ? "" : "o"}`}>
+                    {(form.transfer_type === "Receive" ? Boolean(form.sender_name && String(form.sender_name).trim()) : Boolean(form.beneficiary_name && String(form.beneficiary_name).trim())) ? "✓" : ""}
+                  </span>
+                  <span className="group-hover:text-[#0B7A44] transition-colors font-medium">
+                    {form.transfer_type === "Receive" ? "Sender details" : "Receiver details"}
+                  </span>
                 </div>
 
                 <div

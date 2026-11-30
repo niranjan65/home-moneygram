@@ -1,5 +1,7 @@
 # Home App (MH Money Express Frontend & Web Portal) — Project Handover & Developer Guide
 
+> **Production v1 (30 November 2026):** Branch `production-v1` contains the compiled production portal and current transaction, Cash Counter, reporting, RBF, phone-validation, and stock-error handling changes. Deploy it with the matching Moneygram branch and follow [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md).
+
 > **Current cross-application handover:** Read `/home/erpnext/frappe-mmel/MMEL_CURRENT_HANDOVER.md` first. It records the live November 2026 RBF/sanctions state and current dirty branches. This file remains detailed background.
 
 > **Site policy (5 November 2026):** `rbf-test.local` has been deleted. Use only `mmel.local`, and never create a Frappe site or database without the user's explicit permission. Prefer preview-only checks unless a state-changing test is separately approved.

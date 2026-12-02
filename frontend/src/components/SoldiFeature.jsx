@@ -18,7 +18,7 @@ const PhoneTransactionMockup = () => (
       {/* Balance card */}
       <div className="mx-2 rounded-xl bg-gradient-to-br from-green-400 to-green-600 p-2 text-white text-[9px]">
         <p className="opacity-70">Main Wallet</p>
-        <p className="font-bold text-caption tnum">$ 320,299</p>
+        <p className="font-bold text-caption tnum">FJD —</p>
         <div className="flex gap-1 mt-1">
           <button className="bg-white/20 rounded-full px-2 py-0.5 text-[8px]">Send Money</button>
           <button className="bg-white/20 rounded-full px-2 py-0.5 text-[8px]">Request Money</button>

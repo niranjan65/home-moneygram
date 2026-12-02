@@ -2,7 +2,7 @@
 
 Modern Point-of-Sale (POS) and web portal for **MH Money Express (MMEL)**, built on **React 19**, **Vite**, and **Tailwind CSS**, integrated into the **Frappe / ERPNext** platform.
 
-Production build, deployment, verification, and rollback instructions are maintained in [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md). The production release branch is `production-v1`.
+Production build, deployment, verification, and rollback instructions are maintained in [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md). The production release branch is `production-v2`.
 
 ---
 

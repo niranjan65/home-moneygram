@@ -22,6 +22,7 @@ import {
   ChevronDown,
   RotateCcw,
   User,
+  UserPlus,
   Phone,
   Search,
   RefreshCw,
@@ -38,13 +39,31 @@ import { RbfComplianceSection } from "../components/money-transfer-new/RbfCompli
 import { MoneyTransferInvoiceDocument } from "../components/money-transfer-new/MoneyTransferInvoice";
 import { CustomerPhotoCard } from "../components/money-transfer-new/CustomerPhotoCard";
 import { CurrencyInput } from "../components/common/CurrencyInput";
+import PhoneNumberInput from "../components/common/PhoneNumberInput";
+import {
+  normalizePhoneInputValue,
+  validatePhoneNumber,
+} from "../utils/phoneValidation";
 import { useBaseCurrency } from "../hooks/useDenomination";
 import { useCountries } from "../hooks/useCountry";
 import { buildApiUrl, getFetchOptions } from "../features/exchange/config/erpConfig";
 import { useSettings } from "../context/SettingsContext";
 import { validateStockAvailability } from "../hooks/useStockValidation";
 import { useLocation, Link, useNavigate } from "react-router-dom";
-import { sanitizeCustomerInput, isAllowedCustomerChar } from "../utils/sanitizeInput";
+import {
+  sanitizeCustomerInput,
+  isAllowedCustomerChar,
+  sanitizeLettersWithSpaces,
+  isAllowedLettersWithSpaces,
+  sanitizeDigitsOnly,
+  isAllowedDigitsOnly,
+} from "../utils/sanitizeInput";
+import {
+  buildFullName,
+  splitFullNameFallback,
+  resolveCustomerNameParts,
+} from "../utils/customerName";
+import { validateCustomerChecklistInfo } from "../utils/customerInfoChecklist";
 
 // ── ID Expiry Calculation Helper ──────────────────────────────────────────────
 export const getIdExpiryStatus = (rawDate) => {
@@ -135,30 +154,39 @@ function CustomerAutocompleteInput({
   value,
   onChange,
   onSelectCustomer,
+  onClear,
+  onAddFromSearch,
+  selectedCustomerName = "",
   inputStyle,
   disabled,
   loginUser,
   searchField = "name", // "name" | "phone"
-  placeholder = "Type customer name, or search by ID, phone, govt ID...",
+  placeholder = "Search customer by name, ID, or phone number...",
   hasError = false,
+  isUnifiedSearch = false,
 }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [query, setQuery] = useState(sanitizeCustomerInput(value || ""));
+  const [query, setQuery] = useState(
+    isUnifiedSearch ? (value || "") : sanitizeCustomerInput(value || "")
+  );
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const containerRef = useRef(null);
   const debounceRef = useRef(null);
   const masterListRef = useRef([]);
+  const activeSearchTermRef = useRef("");
 
   // Sync internal query when value prop changes externally
   useEffect(() => {
     setQuery(
       searchField === "phone"
         ? (value || "").replace(/\D/g, "")
-        : sanitizeCustomerInput(value || "")
+        : isUnifiedSearch
+          ? (value || "")
+          : sanitizeCustomerInput(value || "")
     );
-  }, [value, searchField]);
+  }, [value, searchField, isUnifiedSearch]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -175,9 +203,8 @@ function CustomerAutocompleteInput({
   const searchCustomers = useCallback(
     async (searchTerm = "") => {
       if (!loginUser?.user) return;
-      if (searchField === "phone" && searchTerm) {
-        console.log(`📞 [Phone Search API] Querying backend with typed phone: "${searchTerm}"`);
-      }
+      const trimmedTerm = searchTerm.trim();
+      activeSearchTermRef.current = trimmedTerm.toLowerCase();
       setLoading(true);
       try {
         const authHeaders = {
@@ -187,7 +214,7 @@ function CustomerAutocompleteInput({
           "/api/method/moneygram.moneygram.api.get_transactions.get_customers_list",
           {
             params: {
-              search: searchTerm.trim() || undefined,
+              search: trimmedTerm || undefined,
               limit: 25,
             },
             headers: authHeaders,
@@ -203,10 +230,10 @@ function CustomerAutocompleteInput({
         });
 
         // Direct search on Customer DocType by mobile_no if searchField is phone
-        if (searchField === "phone" && searchTerm.trim()) {
+        if (searchField === "phone" && trimmedTerm) {
           try {
             const phoneFilters = [
-              ["mobile_no", "like", `%${searchTerm.trim()}%`],
+              ["mobile_no", "like", `%${trimmedTerm}%`],
               ["customer_group", "not in", ["Warehouse Branch", "Warehouse Vault", "Dealer"]]
             ];
             const directCustRes = await axios.get("/api/resource/Customer", {
@@ -218,6 +245,10 @@ function CustomerAutocompleteInput({
                   "customer_group",
                   "custom_customer_id",
                   "custom_full_name",
+                  "custom_first_name",
+                  "custom_middle_name",
+                  "custom_last_name",
+                  "custom_second_last_name_family_name",
                   "custom_date_of_birth",
                   "mobile_no",
                   "custom_government_id",
@@ -246,9 +277,9 @@ function CustomerAutocompleteInput({
         }
 
         // Direct search on Customer DocType by custom_customer_id or name if searchField is id
-        if (searchField === "id" && searchTerm.trim()) {
+        if (searchField === "id" && trimmedTerm) {
           try {
-            const idTerm = searchTerm.trim();
+            const idTerm = trimmedTerm;
             const directCustRes = await axios.get("/api/resource/Customer", {
               params: {
                 filters: JSON.stringify([
@@ -264,6 +295,10 @@ function CustomerAutocompleteInput({
                   "customer_group",
                   "custom_customer_id",
                   "custom_full_name",
+                  "custom_first_name",
+                  "custom_middle_name",
+                  "custom_last_name",
+                  "custom_second_last_name_family_name",
                   "custom_date_of_birth",
                   "mobile_no",
                   "custom_government_id",
@@ -293,17 +328,21 @@ function CustomerAutocompleteInput({
           }
         }
 
-        // Direct search on Customer DocType by name / full name if searchField is name
-        if (searchField === "name" && searchTerm.trim()) {
+        // Direct search on Customer DocType by name, ID, or phone if searchField is name
+        if (searchField === "name" && trimmedTerm) {
           try {
-            const nameTerm = searchTerm.trim();
+            const nameTerm = trimmedTerm;
             const directCustRes = await axios.get("/api/resource/Customer", {
               params: {
                 filters: JSON.stringify([
                   ["customer_group", "not in", ["Warehouse Branch", "Warehouse Vault", "Dealer"]],
                 ]),
                 or_filters: JSON.stringify([
+                  ["mobile_no", "like", `%${nameTerm}%`],
+                  ["custom_customer_id", "like", `%${nameTerm}%`],
                   ["custom_full_name", "like", `%${nameTerm}%`],
+                  ["custom_first_name", "like", `%${nameTerm}%`],
+                  ["custom_last_name", "like", `%${nameTerm}%`],
                   ["customer_name", "like", `%${nameTerm}%`],
                   ["name", "like", `%${nameTerm}%`],
                 ]),
@@ -313,6 +352,10 @@ function CustomerAutocompleteInput({
                   "customer_group",
                   "custom_customer_id",
                   "custom_full_name",
+                  "custom_first_name",
+                  "custom_middle_name",
+                  "custom_last_name",
+                  "custom_second_last_name_family_name",
                   "custom_date_of_birth",
                   "mobile_no",
                   "custom_government_id",
@@ -405,6 +448,7 @@ function CustomerAutocompleteInput({
 
   // Prevent typing of any disallowed special characters before input is inserted
   const handleBeforeInput = (e) => {
+    if (isUnifiedSearch) return;
     if (searchField === "phone") {
       if (e.data && !/^\d+$/.test(e.data)) {
         e.preventDefault();
@@ -418,6 +462,7 @@ function CustomerAutocompleteInput({
 
   // Sanitize text pasted into the input
   const handlePaste = (e) => {
+    if (isUnifiedSearch) return;
     const pasted = e.clipboardData?.getData("text") || "";
     const sanitized =
       searchField === "phone"
@@ -439,15 +484,13 @@ function CustomerAutocompleteInput({
     const sanitizedVal =
       searchField === "phone"
         ? val.replace(/\D/g, "")
-        : sanitizeCustomerInput(val);
+        : isUnifiedSearch
+          ? val
+          : sanitizeCustomerInput(val);
     setQuery(sanitizedVal);
     onChange(sanitizedVal);
     setIsOpen(true);
     setHighlightedIndex(-1);
-
-    // if (searchField === "phone") {
-    //   console.log(`⌨️ [Phone Input] Typed Phone Number: "${sanitizedVal}"`);
-    // }
 
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
@@ -459,7 +502,27 @@ function CustomerAutocompleteInput({
   const getFuzzyScore = (c, q) => {
     if (!q) return 1;
     const cleanQ = q.trim().toLowerCase();
-    const name = (c.custom_full_name || c.customer_name || "").toLowerCase();
+    const name = (
+      c.custom_full_name ||
+      c.customer_name ||
+      buildFullName(
+        c.custom_first_name || c.first_name,
+        c.custom_middle_name || c.middle_name,
+        c.custom_last_name || c.last_name,
+        c.custom_second_last_name_family_name || c.second_last_name_family_name
+      ) ||
+      ""
+    ).toLowerCase();
+    const partsName = [
+      c.custom_first_name || c.first_name,
+      c.custom_middle_name || c.middle_name,
+      c.custom_last_name || c.last_name,
+      c.custom_second_last_name_family_name || c.second_last_name_family_name,
+    ]
+      .filter(Boolean)
+      .join(" ")
+      .toLowerCase();
+    const combinedName = `${name} ${partsName}`.trim();
     const id = (c.custom_customer_id || c.customer_id || c.name || "").toLowerCase();
     const idNum = (c.id_number || c.custom_passport_number || c.custom_drivers_licence_number || c.custom_voter_id_number || c.custom_tin_number || "").toLowerCase();
     const dob = (c.custom_date_of_birth || c.dob || "").toLowerCase();
@@ -482,7 +545,7 @@ function CustomerAutocompleteInput({
       if (id === cleanQ) return 80;
       if (name === cleanQ) return 75;
       if (id.startsWith(cleanQ)) return 70;
-      if (name.includes(cleanQ)) return 60;
+      if (combinedName.includes(cleanQ)) return 60;
       return 0;
     }
 
@@ -492,18 +555,20 @@ function CustomerAutocompleteInput({
       if (id.endsWith(cleanQ)) return 90;
       if (id.includes(cleanQ)) return 85;
       if (name === cleanQ) return 70;
-      if (name.includes(cleanQ)) return 60;
+      if (combinedName.includes(cleanQ)) return 60;
       return 0;
     }
 
     if (id === cleanQ) return 100;
-    if (name === cleanQ) return 95;
+    if (name === cleanQ || partsName === cleanQ) return 95;
     if (idNum === cleanQ) return 90;
     if (id.startsWith(cleanQ)) return 85;
-    if (name.startsWith(cleanQ)) return 80;
+    if (name.startsWith(cleanQ) || partsName.startsWith(cleanQ)) return 80;
     if (idNum.startsWith(cleanQ)) return 75;
     if (dob.includes(cleanQ)) return 70;
-    if (name.includes(cleanQ)) return 60;
+    const tokens = cleanQ.split(/\s+/).filter(Boolean);
+    if (tokens.length > 1 && tokens.every((t) => combinedName.includes(t))) return 65;
+    if (combinedName.includes(cleanQ)) return 60;
     if (id.includes(cleanQ)) return 55;
     if (idNum.includes(cleanQ)) return 50;
 
@@ -520,22 +585,6 @@ function CustomerAutocompleteInput({
       return source.slice(0, 20);
     }
 
-    if (searchField === "phone") {
-      console.log(`🔎 [Phone Match Check] Typed: "${q}" | Evaluating customers in list:`);
-      source.forEach((c) => {
-        const custPhone = c.mobile_no || c.phone_number || c.phone || "";
-        const cleanTyped = q.replace(/[\s\-\(\)\+]/g, "");
-        const cleanCust = custPhone.replace(/[\s\-\(\)\+]/g, "");
-        const isMatch =
-          (cleanTyped && cleanCust && (cleanCust.includes(cleanTyped) || cleanTyped.includes(cleanCust))) ||
-          custPhone.toLowerCase().includes(q);
-        console.log(
-          `   👉 Customer: "${c.custom_full_name || c.customer_name || c.name}" | mobile_no: "${c.mobile_no || "(none)"}" | Match: ${isMatch ? "✅ MATCHED" : "❌ NO MATCH"
-          }`
-        );
-      });
-    }
-
     const scored = [];
     const seen = new Set();
 
@@ -546,8 +595,12 @@ function CustomerAutocompleteInput({
       seen.add(cId);
       let score = getFuzzyScore(c, q);
       if (score === 0) {
-        // Backend search found this customer for q, ensure it remains visible
-        score = 80;
+        if (activeSearchTermRef.current === q) {
+          // Backend search found this customer for the current query
+          score = 80;
+        } else {
+          return;
+        }
       }
       scored.push({ c, score });
     });
@@ -562,17 +615,7 @@ function CustomerAutocompleteInput({
     });
 
     scored.sort((a, b) => b.score - a.score);
-    const results = scored.map((item) => item.c).slice(0, 20);
-
-    if (searchField === "phone") {
-      console.log(`📋 [Matching Customers in Dropdown] (${results.length}):`, results.map((c) => ({
-        name: c.custom_full_name || c.customer_name || c.name,
-        id: c.custom_customer_id || c.name,
-        mobile_no: c.mobile_no,
-      })));
-    }
-
-    return results;
+    return scored.map((item) => item.c).slice(0, 20);
   }, [customers, query, searchField]);
 
   const handleSelect = (c) => {
@@ -582,8 +625,8 @@ function CustomerAutocompleteInput({
         ? (c.phone_number || c.mobile_no || c.phone || "")
         : searchField === "id"
           ? (c.custom_customer_id || c.customer_id || c.name || "")
-          : (c.custom_full_name || c.customer_name || c.name || "");
-    const sanitizedChosen = sanitizeCustomerInput(chosenVal);
+          : (c.custom_full_name || c.customer_name || c.custom_customer_id || c.customer_id || c.name || "");
+    const sanitizedChosen = isUnifiedSearch ? chosenVal : sanitizeCustomerInput(chosenVal);
     setQuery(sanitizedChosen);
     setIsOpen(false);
     onSelectCustomer(c);
@@ -614,46 +657,100 @@ function CustomerAutocompleteInput({
     }
   };
 
+  const trimmedQuery = (query || "").trim();
+  const hasAddableInput = /\p{L}/u.test(trimmedQuery) || /\d/.test(trimmedQuery);
+  const canShowAddButton =
+    Boolean(onAddFromSearch) &&
+    !disabled &&
+    !loading &&
+    Boolean(trimmedQuery) &&
+    hasAddableInput &&
+    visibleCustomers.length === 0 &&
+    (!selectedCustomerName ||
+      trimmedQuery.toLowerCase() !== selectedCustomerName.trim().toLowerCase());
+
   return (
     <div className="relative w-full min-w-0" ref={containerRef}>
-      <input
-        type="text"
-        name={`search_customer_${searchField}_field`}
-        id={`search_customer_${searchField}_input`}
-        inputMode={searchField === "phone" ? "numeric" : undefined}
-        pattern={searchField === "phone" ? "[0-9]*" : undefined}
-        className={
-          inputStyle
-            ? `${inputStyle} pr-10`
-            : `w-full min-w-0 box-border bg-surface border ${hasError ? "border-danger-border bg-danger-bg" : "border-line"
-            } text-ink rounded-xl px-4 py-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-brand-600 focus:bg-surface placeholder:text-muted transition-all duration-200 pr-10`
-        }
-        value={query}
-        disabled={disabled}
-        placeholder={placeholder}
-        autoComplete="one-time-code"
-        data-lpignore="true"
-        data-1p-ignore="true"
-        data-form-type="other"
-        role="combobox"
-        aria-autocomplete="list"
-        aria-expanded={isOpen}
-        onFocus={() => {
-          setIsOpen(true);
-          if (customers.length === 0) {
-            searchCustomers("");
-          }
-        }}
-        onBeforeInput={handleBeforeInput}
-        onPaste={handlePaste}
-        onChange={(e) => handleQueryChange(e.target.value)}
-        onKeyDown={handleKeyDown}
-      />
-      <div className="absolute right-3 top-1/2 -translate-y-1/2 text-muted pointer-events-none">
-        {loading ? (
-          <RefreshCw size={14} className="animate-spin text-brand-600" />
-        ) : (
-          <Search size={14} />
+      <div className="flex items-stretch gap-2 w-full">
+        <div className="relative flex-1 min-w-0">
+          <input
+            type="text"
+            name={`search_customer_${searchField}_field`}
+            id={`search_customer_${searchField}_input`}
+            inputMode={searchField === "phone" ? "numeric" : undefined}
+            pattern={searchField === "phone" ? "[0-9]*" : undefined}
+            className={
+              inputStyle
+                ? `${inputStyle} pr-16`
+                : `w-full min-w-0 box-border bg-surface border ${hasError ? "border-danger-border bg-danger-bg" : "border-line"
+                } text-ink rounded-xl px-4 py-3 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-brand-600 focus:bg-surface placeholder:text-muted transition-all duration-200 pr-16`
+            }
+            value={query}
+            disabled={disabled}
+            placeholder={placeholder}
+            autoComplete="one-time-code"
+            data-lpignore="true"
+            data-1p-ignore="true"
+            data-form-type="other"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={isOpen}
+            onFocus={() => {
+              setIsOpen(true);
+              if (customers.length === 0) {
+                searchCustomers("");
+              }
+            }}
+            onBeforeInput={handleBeforeInput}
+            onPaste={handlePaste}
+            onChange={(e) => handleQueryChange(e.target.value)}
+            onKeyDown={handleKeyDown}
+          />
+          <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-muted">
+            {Boolean(query || selectedCustomerName) && !disabled && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery("");
+                  setIsOpen(false);
+                  if (onClear) {
+                    onClear();
+                  } else {
+                    onChange("");
+                  }
+                }}
+                title="Clear search"
+                className="p-0.5 rounded-md text-muted hover:text-ink hover:bg-surface-alt transition-colors"
+              >
+                <X size={13} />
+              </button>
+            )}
+            <span className="pointer-events-none">
+              {loading ? (
+                <RefreshCw size={14} className="animate-spin text-brand-600" />
+              ) : (
+                <Search size={14} />
+              )}
+            </span>
+          </div>
+        </div>
+        {canShowAddButton && (
+          <button
+            type="button"
+            onClick={() => {
+              onAddFromSearch(trimmedQuery);
+              setIsOpen(false);
+            }}
+            title={
+              /[A-Za-z]/.test(trimmedQuery)
+                ? "Add this name to new customer fields"
+                : "Add this number to phone field"
+            }
+            className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold shadow-sm transition-colors cursor-pointer"
+          >
+            <UserPlus size={14} />
+            <span>Add</span>
+          </button>
         )}
       </div>
 
@@ -793,11 +890,16 @@ const MoneyTransferNew = () => {
   const navigate = useNavigate();
   const [form, setForm] = useState({
     transfer_type: launchTransferType,
+    first_name: "",
+    middle_name: "",
+    last_name: "",
+    second_last_name_family_name: "",
+    full_name: "",
+    custom_full_name: "",
     oet_code: "",
     risk_level: "",
     beneficiary_name: "",
     destination_country: "",
-    foreign_currency: "",
     foreign_amount: "",
     exchange_rate: "",
     exchange_ate: "",
@@ -1049,9 +1151,21 @@ const MoneyTransferNew = () => {
   const [customerLookupDone, setCustomerLookupDone] = useState(false);
   const [customerFound, setCustomerFound] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
+  const [customerSearchQuery, setCustomerSearchQuery] = useState("");
   const [customerImageFile, setCustomerImageFile] = useState(null);
   const [customerImageUrl, setCustomerImageUrl] = useState("");
+  const [phoneCountry, setPhoneCountry] = useState("FJ");
   const requestPrefillAppliedRef = useRef(false);
+
+  const normalizeStoredPhone = useCallback(
+    (raw, country = phoneCountry) => {
+      if (raw === null || raw === undefined) return "";
+      const str = String(raw).trim();
+      if (!str) return "";
+      return normalizePhoneInputValue(str, country) || str.replace(/\D/g, "");
+    },
+    [phoneCountry]
+  );
 
   const resetForm = useCallback((newType, preserveAmount = true) => {
     const transferField = metaFields.find((f) => f.fieldname === "transfer_type");
@@ -1065,12 +1179,17 @@ const MoneyTransferNew = () => {
 
     setForm((prev) => ({
       transfer_type: defaultType,
+      first_name: "",
+      middle_name: "",
+      last_name: "",
+      second_last_name_family_name: "",
+      full_name: "",
+      custom_full_name: "",
       risk_level: "",
       oet_code: "",
       documents: [],
       beneficiary_name: "",
       destination_country: "",
-      foreign_currency: "",
       foreign_amount: "",
       exchange_rate: "",
       exchange_ate: "",
@@ -1080,6 +1199,7 @@ const MoneyTransferNew = () => {
       ...(preserveAmount && prev?.amount ? { amount: prev.amount } : {}),
     }));
     setSelectedCustomer(null);
+    setCustomerSearchQuery("");
     setStockError("");
     setFieldErrors({});
     setSubmitError("");
@@ -1087,6 +1207,7 @@ const MoneyTransferNew = () => {
     setCustomerLookupDone(false);
     setCustomerImageFile(null);
     setCustomerImageUrl("");
+    setPhoneCountry("FJ");
     setCurrencyDenominationRows([]);
     denomStatusRef.current = { total: 0, target: 0 };
     setDenomBalanceError("");
@@ -1116,7 +1237,7 @@ const MoneyTransferNew = () => {
       !form.customer_id &&
       loginUser?.user &&
       !isIdSearchMode &&
-      (form.full_name?.trim() || form.custom_full_name?.trim())
+      (form.first_name?.trim() || form.last_name?.trim() || form.full_name?.trim() || form.custom_full_name?.trim())
     ) {
       fetchNewCustomerId(loginUser).then((code) => {
         if (code) {
@@ -1124,7 +1245,7 @@ const MoneyTransferNew = () => {
         }
       });
     }
-  }, [form.customer_id, loginUser, isIdSearchMode, form.full_name, form.custom_full_name]);
+  }, [form.customer_id, loginUser, isIdSearchMode, form.first_name, form.last_name, form.full_name, form.custom_full_name]);
 
   const handleRegenerateId = async () => {
     const code = await fetchNewCustomerId(loginUser);
@@ -1521,9 +1642,25 @@ const MoneyTransferNew = () => {
 
   const CUSTOMER_FIELD_NAMES = [
     "customer_id",
+    "first_name",
+    "middle_name",
+    "last_name",
+    "second_last_name_family_name",
     "full_name",
     "phone_number",
     "occupation",
+  ];
+
+  const NAME_PART_FIELDS = [
+    { key: "first_name", label: "First Name", required: true, placeholder: "First name" },
+    { key: "middle_name", label: "Middle Name", required: false, placeholder: "Middle name (optional)" },
+    { key: "last_name", label: "Last Name", required: true, placeholder: "Last name" },
+    {
+      key: "second_last_name_family_name",
+      label: "Second Last Name / Family Name",
+      required: false,
+      placeholder: "Second last name (optional)",
+    },
   ];
 
   const TRANSACTION_FIELD_NAMES = [
@@ -1703,14 +1840,14 @@ const MoneyTransferNew = () => {
   };
 
   const handleNumberBeforeInput = (e) => {
-    if (e.data && !/^\d+$/.test(e.data)) {
+    if (e.data && !isAllowedDigitsOnly(e.data)) {
       e.preventDefault();
     }
   };
 
   const handleNumberInput = (field, e, onCustomChange) => {
     const raw = e.target.value;
-    const digits = raw.replace(/\D/g, "");
+    const digits = sanitizeDigitsOnly(raw);
     if (raw !== digits) {
       e.target.value = digits;
     }
@@ -1720,14 +1857,14 @@ const MoneyTransferNew = () => {
 
   const handleNumberPaste = (field, e, onCustomChange) => {
     const pasted = e.clipboardData?.getData("text") || "";
-    const digits = pasted.replace(/\D/g, "");
+    const digits = sanitizeDigitsOnly(pasted);
     if (digits !== pasted) {
       e.preventDefault();
       const input = e.target;
       const start = input.selectionStart ?? 0;
       const end = input.selectionEnd ?? 0;
       const current = input.value || "";
-      const updated = (current.slice(0, start) + digits + current.slice(end)).replace(/\D/g, "");
+      const updated = sanitizeDigitsOnly(current.slice(0, start) + digits + current.slice(end));
       input.value = updated;
       setTimeout(() => {
         const nextPos = start + digits.length;
@@ -1736,6 +1873,115 @@ const MoneyTransferNew = () => {
       handleChange(field, updated);
       if (onCustomChange) onCustomChange(updated);
     }
+  };
+
+  const handleNamePartBeforeInput = (e) => {
+    if (e.data && !isAllowedLettersWithSpaces(e.data)) {
+      e.preventDefault();
+    }
+  };
+
+  const handleNamePartChange = (fieldKey, nextVal) => {
+    const sanitizedVal = sanitizeLettersWithSpaces(nextVal);
+    setFieldErrors((prev) => {
+      if (!prev || (!prev[fieldKey] && !prev.full_name)) return prev;
+      const next = { ...prev };
+      delete next[fieldKey];
+      delete next.full_name;
+      return next;
+    });
+    if (selectedCustomer) {
+      setSelectedCustomer(null);
+      setCustomerFound(false);
+    }
+    selectedFromDropdownRef.current = false;
+    setForm((prev) => {
+      const updated = {
+        ...prev,
+        ...(selectedCustomer ? { customer: "" } : {}),
+        [fieldKey]: sanitizedVal,
+      };
+      const computedFullName = buildFullName(
+        updated.first_name,
+        updated.middle_name,
+        updated.last_name,
+        updated.second_last_name_family_name
+      );
+      updated.full_name = computedFullName;
+      updated.custom_full_name = computedFullName;
+      return updated;
+    });
+  };
+
+  const handleNamePartPaste = (fieldKey, e) => {
+    const pasted = e.clipboardData?.getData("text") || "";
+    const sanitized = sanitizeLettersWithSpaces(pasted);
+    if (sanitized !== pasted) {
+      e.preventDefault();
+      const input = e.target;
+      const start = input.selectionStart ?? 0;
+      const end = input.selectionEnd ?? 0;
+      const current = input.value || "";
+      const updated = current.slice(0, start) + sanitized + current.slice(end);
+      handleNamePartChange(fieldKey, updated);
+    }
+  };
+
+  const handleAddCustomerFromSearch = (rawQuery) => {
+    const trimmed = (rawQuery || "").trim();
+    if (!trimmed) return;
+    if (selectedCustomer) {
+      clearCustomerDetails();
+    }
+    setFieldErrors((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev };
+      [
+        "first_name",
+        "middle_name",
+        "last_name",
+        "second_last_name_family_name",
+        "full_name",
+        "phone_number",
+      ].forEach((k) => delete next[k]);
+      return next;
+    });
+    const hasLetters = /\p{L}/u.test(trimmed);
+    const digits = sanitizeDigitsOnly(trimmed);
+    if (hasLetters) {
+      const cleanedName = sanitizeLettersWithSpaces(trimmed)
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!cleanedName) return;
+      const parts = splitFullNameFallback(cleanedName);
+      const computedFullName = buildFullName(
+        parts.firstName,
+        parts.middleName,
+        parts.lastName,
+        parts.secondLastName
+      );
+      setCustomerFound(false);
+      setSelectedCustomer(null);
+      setForm((prev) => ({
+        ...prev,
+        customer: "",
+        first_name: parts.firstName,
+        middle_name: parts.middleName,
+        last_name: parts.lastName,
+        second_last_name_family_name: parts.secondLastName,
+        full_name: computedFullName,
+        custom_full_name: computedFullName,
+      }));
+    } else if (digits) {
+      setCustomerFound(false);
+      setSelectedCustomer(null);
+      setForm((prev) => ({
+        ...prev,
+        customer: "",
+        phone_number: normalizeStoredPhone(digits),
+      }));
+    }
+    setCustomerSearchQuery("");
   };
 
   const handleChange = (key, value) => {
@@ -1756,8 +2002,8 @@ const MoneyTransferNew = () => {
       }
     }
 
-    if (key === "phone_number" || key === "tin_number" || key === "reference_number") {
-      value = typeof value === "string" ? value.replace(/\D/g, "") : value;
+    if (key === "tin_number" || key === "reference_number") {
+      value = typeof value === "string" ? sanitizeDigitsOnly(value) : value;
     }
 
     if (key === "full_name") {
@@ -2011,7 +2257,14 @@ const MoneyTransferNew = () => {
   // ── Handle customer selected from autocomplete dropdown ───────────────────
   const handleSelectCustomer = async (c) => {
     if (!c || (c?.customer_group || "").trim().toLowerCase() === "dealer") return;
-    const nameVal = c.custom_full_name || c.customer_name || c.full_name || c.name || "";
+    const initialParts = resolveCustomerNameParts(c);
+    const nameVal =
+      initialParts.fullName ||
+      c.custom_full_name ||
+      c.customer_name ||
+      c.full_name ||
+      c.name ||
+      "";
     const custId = c.custom_customer_id || c.customer_id || c.name || "";
     const phoneVal = c.mobile_no || c.phone_number || c.phone || c.custom_contact_number || c.contact_number || "";
     const govIdType = c.custom_government_id || c.government_id_type || "";
@@ -2027,8 +2280,22 @@ const MoneyTransferNew = () => {
 
     selectedFromDropdownRef.current = true;
     setSelectedCustomer(c);
+    setCustomerSearchQuery(nameVal || custId);
     setCustomerFound(true);
     setCustomerLookupDone(true);
+    setFieldErrors((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev };
+      [
+        "first_name",
+        "middle_name",
+        "last_name",
+        "second_last_name_family_name",
+        "full_name",
+        "phone_number",
+      ].forEach((k) => delete next[k]);
+      return next;
+    });
     if (existingImg) {
       setCustomerImageUrl(existingImg);
       setCustomerImageFile(null);
@@ -2039,11 +2306,15 @@ const MoneyTransferNew = () => {
     // Immediately populate all fields from selected customer into form (preserving amount section)
     setForm((prev) => ({
       ...prev,
+      first_name: initialParts.firstName,
+      middle_name: initialParts.middleName,
+      last_name: initialParts.lastName,
+      second_last_name_family_name: initialParts.secondLastName,
       full_name: nameVal,
       custom_full_name: nameVal,
       customer: c.name,
       customer_id: custId,
-      phone_number: phoneVal ? String(phoneVal).replace(/\D/g, "") : "",
+      phone_number: normalizeStoredPhone(phoneVal),
       contact_number: phoneVal ? String(phoneVal).replace(/\D/g, "") : "",
       dob: c.custom_date_of_birth || c.dob || "",
       custom_date_of_birth: c.custom_date_of_birth || c.dob || "",
@@ -2080,7 +2351,6 @@ const MoneyTransferNew = () => {
       receiver_name: "",
       beneficiary_name: "",
       destination_country: "",
-      foreign_currency: "",
       foreign_amount: "",
       exchange_rate: "",
       exchange_ate: "",
@@ -2115,6 +2385,14 @@ const MoneyTransferNew = () => {
         setCustomerFound(true);
         setCustomerLookupDone(true);
         const resolvedId = customer.custom_customer_id || customer.customer_id || customer.name || custId;
+        const resolvedParts = resolveCustomerNameParts(customer);
+        const resolvedFullName =
+          resolvedParts.fullName ||
+          customer.custom_full_name ||
+          customer.customer_name ||
+          customer.full_name ||
+          nameVal;
+        setCustomerSearchQuery(resolvedFullName || resolvedId);
 
         // Fetch existing customer photo if present
         const existingImg = customer.image || customer.custom_image || "";
@@ -2130,16 +2408,12 @@ const MoneyTransferNew = () => {
             ...prev,
             customer_id: resolvedId,
             customer: customer.name,
-            full_name:
-              customer.custom_full_name ||
-              customer.customer_name ||
-              customer.full_name ||
-              nameVal,
-            custom_full_name:
-              customer.custom_full_name ||
-              customer.customer_name ||
-              customer.full_name ||
-              nameVal,
+            first_name: resolvedParts.firstName,
+            middle_name: resolvedParts.middleName,
+            last_name: resolvedParts.lastName,
+            second_last_name_family_name: resolvedParts.secondLastName,
+            full_name: resolvedFullName,
+            custom_full_name: resolvedFullName,
             dob:
               customer.custom_date_of_birth ||
               customer.dob ||
@@ -2221,14 +2495,15 @@ const MoneyTransferNew = () => {
               customer.custom_occupation ||
               customer.occupation ||
               "",
-            phone_number:
-              (customer.mobile_no ||
-                customer.phone_number ||
-                customer.phone ||
-                customer.custom_contact_number ||
-                customer.contact_number ||
-                phoneVal ||
-                "").replace(/\D/g, ""),
+            phone_number: normalizeStoredPhone(
+              customer.mobile_no ||
+              customer.phone_number ||
+              customer.phone ||
+              customer.custom_contact_number ||
+              customer.contact_number ||
+              phoneVal ||
+              ""
+            ),
             tin_number:
               (customer.custom_tin_number ||
                 customer.tin_number ||
@@ -2257,6 +2532,7 @@ const MoneyTransferNew = () => {
             setForm((prev) => ({
               ...prev,
               ...prefill,
+              phone_number: normalizeStoredPhone(prefill.phone_number || prev.phone_number),
               amount: prev.amount,
               // Always preserve the current transfer_type (set by the URL ?type= param / active tab).
               // The last-transaction prefill may carry a different transfer_type (e.g. "Receive" when
@@ -2466,14 +2742,15 @@ const MoneyTransferNew = () => {
             // IMPORTANT
             customer: customer.name,
 
-            phone_number:
-              (customer.phone_number ||
-                customer.custom_contact_number ||
-                customer.contact_number ||
-                customer.mobile_no ||
-                customer.phone ||
-                prev.phone_number ||
-                "").replace(/\D/g, ""),
+            phone_number: normalizeStoredPhone(
+              customer.phone_number ||
+              customer.custom_contact_number ||
+              customer.contact_number ||
+              customer.mobile_no ||
+              customer.phone ||
+              prev.phone_number ||
+              ""
+            ),
 
             tin_number:
               (customer.custom_tin_number ||
@@ -2708,8 +2985,20 @@ const MoneyTransferNew = () => {
       }
       const primaryDoc = uploadedDocuments.find((row) => row.attachment) || uploadedDocuments[0];
       const documentUrl = primaryDoc?.attachment || "";
+      const computedFullName =
+        buildFullName(
+          form.first_name,
+          form.middle_name,
+          form.last_name,
+          form.second_last_name_family_name
+        ) ||
+        form.full_name ||
+        form.custom_full_name ||
+        "";
       const submissionForm = {
         ...form,
+        full_name: computedFullName,
+        custom_full_name: computedFullName,
         documents: uploadedDocuments,
         document_upload: documentUrl,
         upload_additional_info: uploadedDocuments.find((row) => row.document_type === "Additional Info" || row.document_type === "Other")?.attachment || "",
@@ -2849,6 +3138,24 @@ const MoneyTransferNew = () => {
         maximumFractionDigits: 2,
       });
 
+      const customerPhone =
+        transfer.phone_number ||
+        transfer.contact_mobile ||
+        transfer.mobile_no ||
+        transfer.phone ||
+        transfer.mobile ||
+        transfer.contact_number ||
+        form.phone_number ||
+        form.contact_number ||
+        form.contact_mobile ||
+        form.mobile_no ||
+        form.phone ||
+        form.mobile ||
+        selectedCustomer?.mobile_no ||
+        selectedCustomer?.phone_number ||
+        selectedCustomer?.phone ||
+        "";
+
       const transferWithDetails = {
         ...form,
         ...transfer,
@@ -2856,6 +3163,8 @@ const MoneyTransferNew = () => {
         full_name: customerFullName || form.full_name || transfer.full_name,
         customer_name: customerFullName || form.full_name || transfer.customer_name,
         customerFullName,
+        phone_number: customerPhone,
+        contact_mobile: customerPhone,
         transfer_type: form.transfer_type || transfer.transfer_type || "Send",
         transaction_type: form.transfer_type || transfer.transfer_type || "Send",
         enable_currency_denomination: form.enable_currency_denomination,
@@ -2872,6 +3181,8 @@ const MoneyTransferNew = () => {
       setSuccessInfo({
         customer: customerId,
         customerFullName,
+        contact_mobile: customerPhone,
+        phone_number: customerPhone,
         transaction: transfer.name,
         amount: Number(form.amount || 0),
         currency,
@@ -2978,14 +3289,7 @@ const MoneyTransferNew = () => {
   const requiredFieldsInfo = React.useMemo(() => {
     const fields = [];
 
-    // 1. customer_id (mandatory when customer details exist or customer selected)
-    fields.push({
-      fieldname: "customer_id",
-      label: "Customer ID",
-      isFilled: Boolean(form.customer_id && String(form.customer_id).trim() && (form.full_name?.trim() || form.custom_full_name?.trim() || selectedCustomer)),
-    });
-
-    // 2. Identity Document (always mandatory for proceeding with money transfer)
+    // 1. Identity Document (always mandatory for proceeding with money transfer)
     const hasUploadedIdDoc = Boolean(
       (documentRows && documentRows.some((row) => row.document_type?.trim() && (row.attachment instanceof File || (typeof row.attachment === "string" && row.attachment.trim())))) ||
       (form.document_upload instanceof File || (typeof form.document_upload === "string" && form.document_upload.trim()))
@@ -2996,10 +3300,11 @@ const MoneyTransferNew = () => {
       isFilled: hasUploadedIdDoc,
     });
 
-    // 3. Scan usableFields for fields marked reqd
+    // 2. Scan usableFields for fields marked reqd
     usableFields.forEach((f) => {
       if (
         f.fieldname === "customer_id" ||
+        f.fieldname === "full_name" ||
         f.fieldname === "documents" ||
         f.fieldname === "beneficiary_name" ||
         f.fieldname === "sender_name" ||
@@ -3033,9 +3338,10 @@ const MoneyTransferNew = () => {
       });
     });
 
-    // 4. Fallback core fields to ensure standard required fields are tracked even before metaFields load
+    // 3. Fallback core fields to ensure standard required fields are tracked even before metaFields load
     const standardCore = [
-      { fieldname: "full_name", label: "Full Name" },
+      { fieldname: "first_name", label: "First Name" },
+      { fieldname: "last_name", label: "Last Name" },
       { fieldname: "dob", label: "Date of Birth" },
       { fieldname: "transfer_type", label: "Transfer Type" },
       { fieldname: "amount", label: "Amount" },
@@ -3119,12 +3425,42 @@ const MoneyTransferNew = () => {
     };
   }, [usableFields, form, currencyDenominationRows, shouldShowField, documentRows]);
 
+  const customerInfoChecklist = React.useMemo(
+    () =>
+      validateCustomerChecklistInfo(
+        {
+          first_name: form.first_name,
+          middle_name: form.middle_name,
+          last_name: form.last_name,
+          second_last_name_family_name: form.second_last_name_family_name,
+          phone_number: form.phone_number,
+          dob: form.dob,
+          tin_number: form.tin_number,
+          risk_level: form.risk_level,
+        },
+        { phoneCountry }
+      ),
+    [
+      form.first_name,
+      form.middle_name,
+      form.last_name,
+      form.second_last_name_family_name,
+      form.phone_number,
+      form.dob,
+      form.tin_number,
+      form.risk_level,
+      phoneCountry,
+    ]
+  );
+
   const clearCustomerDetails = () => {
     setSelectedCustomer(null);
+    setCustomerSearchQuery("");
     setCustomerFound(false);
     setCustomerLookupDone(false);
     setCustomerImageFile(null);
     setCustomerImageUrl("");
+    setPhoneCountry("FJ");
     const transferField = metaFields.find((f) => f.fieldname === "transfer_type");
     const defaultType =
       transferField?.options
@@ -3135,6 +3471,10 @@ const MoneyTransferNew = () => {
       ...prev,
       customer: "",
       customer_id: "",
+      first_name: "",
+      middle_name: "",
+      last_name: "",
+      second_last_name_family_name: "",
       full_name: "",
       custom_full_name: "",
       phone_number: "",
@@ -3165,7 +3505,6 @@ const MoneyTransferNew = () => {
       documents: [],
       beneficiary_name: "",
       destination_country: "",
-      foreign_currency: "",
       foreign_amount: "",
       exchange_rate: "",
       exchange_ate: "",
@@ -3292,13 +3631,22 @@ const MoneyTransferNew = () => {
         "",
       contact_mobile:
         transfer.contact_mobile ||
+        transfer.phone_number ||
+        transfer.mobile_no ||
         transfer.phone ||
         transfer.mobile ||
+        transfer.contact_number ||
+        transfer.custom_contact_number ||
         form.contact_mobile ||
+        form.phone_number ||
+        form.mobile_no ||
         form.phone ||
         form.mobile ||
-        form.mobile_no ||
+        form.contact_number ||
         info?.contact_mobile ||
+        info?.phone_number ||
+        info?.mobile_no ||
+        info?.phone ||
         "",
       dob:
         transfer.dob ||
@@ -3331,8 +3679,7 @@ const MoneyTransferNew = () => {
       items: rows,
       beneficiary_name: transfer.beneficiary_name || form.beneficiary_name || transfer.receiver_name || form.receiver_name || "",
       destination_country: transfer.destination_country || form.destination_country || "",
-      foreign_currency: transfer.foreign_currency ?? transfer.foreign_amount ?? form.foreign_currency ?? form.foreign_amount ?? "",
-      foreign_amount: transfer.foreign_amount ?? transfer.foreign_currency ?? form.foreign_amount ?? form.foreign_currency ?? "",
+      foreign_amount: transfer.foreign_amount ?? form.foreign_amount ?? "",
       exchange_rate: transfer.exchange_rate ?? transfer.exchange_ate ?? form.exchange_rate ?? form.exchange_ate ?? "",
       exchange_ate: transfer.exchange_ate ?? transfer.exchange_rate ?? form.exchange_ate ?? form.exchange_rate ?? "",
       fees_charged: transfer.fees_charged ?? form.fees_charged ?? "",
@@ -3430,7 +3777,8 @@ const MoneyTransferNew = () => {
       let el =
         document.getElementById(`field-${fieldname}`) ||
         (fieldname === "oet_code" ? document.getElementById("field-oetCode") : null) ||
-        (fieldname === "full_name" ? document.getElementById("field-idName") : null) ||
+        (fieldname === "full_name" ? document.getElementById("field-first_name") : null) ||
+        (fieldname === "customer_id" ? document.getElementById("field-customer-search") : null) ||
         document.querySelector(`[data-fieldname="${fieldname}"]`) ||
         document.querySelector(`[name="${fieldname}"]`);
 
@@ -3491,6 +3839,8 @@ const MoneyTransferNew = () => {
         field.fieldtype === "Section Break" ||
         !field.reqd ||
         !shouldShowField(field) ||
+        field.fieldname === "customer_id" ||
+        field.fieldname === "full_name" ||
         field.fieldname === "beneficiary_name" ||
         field.fieldname === "sender_name"
       ) return;
@@ -3523,6 +3873,13 @@ const MoneyTransferNew = () => {
       }
     });
 
+    if (!form.first_name || !String(form.first_name).trim()) {
+      errors.first_name = "First Name is required.";
+    }
+    if (!form.last_name || !String(form.last_name).trim()) {
+      errors.last_name = "Last Name is required.";
+    }
+
     const activeTransferType = form.transfer_type || "Send";
     if (activeTransferType === "Send") {
       if (!form.beneficiary_name || !String(form.beneficiary_name).trim()) {
@@ -3539,10 +3896,14 @@ const MoneyTransferNew = () => {
     } else if (isFutureDate(form.dob)) {
       errors.dob = "Date of birth must be a past date.";
     }
-    if (!form.phone_number || !String(form.phone_number).trim()) {
-      errors.phone_number = "Phone number is required.";
-    } else if (!/^\d+$/.test(String(form.phone_number).trim())) {
-      errors.phone_number = "Phone number must contain numbers only.";
+    const phoneCheck = validatePhoneNumber(form.phone_number, {
+      country: phoneCountry,
+      required: true,
+      requiredMessage: "Phone number is required.",
+      invalidMessage: "Please enter a valid phone number.",
+    });
+    if (!phoneCheck.isValid) {
+      errors.phone_number = phoneCheck.error;
     }
     if (!form.tin_number || !String(form.tin_number).trim()) {
       errors.tin_number = "TIN number is required.";
@@ -3676,6 +4037,21 @@ const MoneyTransferNew = () => {
         {fieldErrors[fieldname]}
       </p>
     ) : null;
+
+  const renderForeignAmountField = (inputId) => (
+    <label id="field-foreign_amount">
+      <span className="lbl">Foreign Amount</span>
+      <CurrencyInput
+        id={inputId}
+        className={`inp ${fieldErrors?.foreign_amount ? "!border-danger ring-1 ring-danger" : ""}`}
+        value={form.foreign_amount ?? ""}
+        onChange={(e) => handleChange("foreign_amount", e.target.value)}
+        placeholder="0.00"
+        disabled={isFormLocked}
+      />
+      {renderFieldError("foreign_amount")}
+    </label>
+  );
 
   const renderField = (field) => {
     if (!shouldShowField(field)) return null;
@@ -4579,41 +4955,101 @@ const MoneyTransferNew = () => {
                 </div>
 
                 {/* ── SECTION 2: CUSTOMER ── */}
-                <div id="field-full_name" className="sec">
+                <div id="field-customer" className="sec">
                   <h2 className="h"><span className="n">2</span>Customer</h2>
 
                   <input type="hidden" name="customer_id" value={form.customer_id || ""} />
 
-                  <div className="g2">
+                  {/* Unified Customer Search Bar */}
+                  <div id="field-customer-search" className="relative" style={{ marginBottom: "16px" }}>
+                    <label className="flex items-center gap-1.5 text-xs uppercase font-bold text-gray-700 tracking-wider mb-2">
+                      <Search size={12} className="text-[#E00000]" />
+                      <span>Search Existing Customer (Name / Customer ID / Phone)</span>
+                    </label>
+                    <CustomerAutocompleteInput
+                      value={customerSearchQuery}
+                      onChange={(val) => setCustomerSearchQuery(val)}
+                      onSelectCustomer={handleSelectCustomer}
+                      onClear={() => clearCustomerDetails()}
+                      onAddFromSearch={handleAddCustomerFromSearch}
+                      selectedCustomerName={
+                        selectedCustomer
+                          ? form.full_name ||
+                          selectedCustomer.custom_full_name ||
+                          selectedCustomer.customer_name ||
+                          selectedCustomer.full_name ||
+                          ""
+                          : ""
+                      }
+                      isUnifiedSearch={true}
+                      disabled={isFormLocked}
+                      loginUser={loginUser}
+                      searchField="name"
+                      placeholder="Search by full name, customer ID, or phone number..."
+                      hasError={Boolean(fieldErrors?.first_name || fieldErrors?.last_name)}
+                    />
+                    {selectedCustomer && (
+                      <div className="mt-2 flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                        <span className="font-medium truncate">
+                          Selected: <strong>{form.full_name || selectedCustomer.custom_full_name || selectedCustomer.customer_name}</strong>
+                          {form.customer_id ? ` (${form.customer_id})` : ""}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => clearCustomerDetails()}
+                          className="shrink-0 font-bold text-emerald-700 hover:text-emerald-900 underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      </div>
+                    )}
+                  </div>
 
-                    <div id="field-idName" className="relative">
-                      <label className="flex items-center gap-1.5 text-xs uppercase font-bold text-gray-700 tracking-wider mb-2">
-                        <FileText size={12} className="text-[#E00000]" />
-                        <span>Full Name (Exact name on the ID)</span>
-                        <span className="text-[#E00000] ml-0.5">*</span>
-                      </label>
-                      <CustomerAutocompleteInput
-                        value={form.full_name || ""}
-                        onChange={(val) => {
-                          handleChange("full_name", val);
-                          if (!val || !val.trim()) {
-                            clearCustomerDetails();
-                          } else if (
-                            selectedCustomer &&
-                            val !== (selectedCustomer.custom_full_name || selectedCustomer.customer_name || selectedCustomer.full_name)
-                          ) {
-                            setSelectedCustomer(null);
-                            setCustomerFound(false);
-                            setForm((prev) => ({ ...prev, customer: "", full_name: val }));
-                          }
-                        }}
-                        onSelectCustomer={handleSelectCustomer}
-                        disabled={isFormLocked}
-                        loginUser={loginUser}
-                        searchField="name"
-                        placeholder="Type customer name, or search by ID, phone, govt ID..."
-                        inputStyle={getInputStyle("full_name")}
-                        hasError={Boolean(fieldErrors?.full_name)}
+                  {/* Individual Name Part Fields (Letters & Spaces only) */}
+                  <div className="g2">
+                    {NAME_PART_FIELDS.map(({ key, label, required, placeholder }) => (
+                      <div key={key} id={`field-${key}`}>
+                        <span className="lbl">
+                          {label}
+                          {required && <span className="text-[#E00000] ml-0.5">*</span>}
+                        </span>
+                        <input
+                          type="text"
+                          name={key}
+                          className={`inp ${fieldErrors?.[key] ? "!border-danger ring-1 ring-danger" : ""}`}
+                          value={form[key] || ""}
+                          disabled={isFormLocked}
+                          placeholder={placeholder}
+                          onBeforeInput={handleNamePartBeforeInput}
+                          onChange={(e) => handleNamePartChange(key, e.target.value)}
+                          onPaste={(e) => handleNamePartPaste(key, e)}
+                        />
+                        {renderFieldError(key)}
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Auto-computed Full Name & Phone Number */}
+                  <div className="g2" style={{ marginTop: "16px" }}>
+                    <div id="field-full_name">
+                      <span className="lbl">Full Name (Auto-computed)</span>
+                      <input
+                        type="text"
+                        name="full_name"
+                        readOnly
+                        tabIndex={-1}
+                        className="inp bg-surface-alt text-muted cursor-default"
+                        value={
+                          buildFullName(
+                            form.first_name,
+                            form.middle_name,
+                            form.last_name,
+                            form.second_last_name_family_name
+                          ) ||
+                          form.full_name ||
+                          ""
+                        }
+                        placeholder="Auto-computed from name fields"
                       />
                       {renderFieldError("full_name")}
                     </div>
@@ -4622,44 +5058,34 @@ const MoneyTransferNew = () => {
                       <span className="lbl">
                         Phone <span className="text-[#E00000] ml-0.5">*</span>
                       </span>
-                      <input
-                        className="inp"
+                      <PhoneNumberInput
+                        id="input-phone_number"
+                        name="phone_number"
                         value={form.phone_number || ""}
-                        onChange={(e) => {
-                          handleNumberInput("phone_number", e, (val) => {
-                            const custPhoneClean = (
-                              selectedCustomer?.phone_number ||
-                              selectedCustomer?.mobile_no ||
-                              selectedCustomer?.phone ||
-                              ""
-                            ).replace(/\D/g, "");
-                            if (selectedCustomer && val !== custPhoneClean) {
-                              setSelectedCustomer(null);
-                              setCustomerFound(false);
-                            }
-                          });
+                        defaultCountry="FJ"
+                        international={false}
+                        required
+                        disabled={isFormLocked}
+                        placeholder="Enter customer phone number"
+                        autoComplete="off"
+                        error={fieldErrors?.phone_number || ""}
+                        onCountryChange={(nextCountry) => {
+                          if (nextCountry) setPhoneCountry(nextCountry);
                         }}
-                        onBeforeInput={handleNumberBeforeInput}
-                        onPaste={(e) => {
-                          handleNumberPaste("phone_number", e, (val) => {
-                            const custPhoneClean = (
-                              selectedCustomer?.phone_number ||
-                              selectedCustomer?.mobile_no ||
-                              selectedCustomer?.phone ||
-                              ""
-                            ).replace(/\D/g, "");
-                            if (selectedCustomer && val !== custPhoneClean) {
-                              setSelectedCustomer(null);
-                              setCustomerFound(false);
-                            }
-                          });
+                        onChange={(nextValue) => {
+                          handleChange("phone_number", nextValue);
+                          const custPhoneNormalized = normalizeStoredPhone(
+                            selectedCustomer?.phone_number ||
+                            selectedCustomer?.mobile_no ||
+                            selectedCustomer?.phone ||
+                            ""
+                          );
+                          if (selectedCustomer && nextValue !== custPhoneNormalized) {
+                            setSelectedCustomer(null);
+                            setCustomerFound(false);
+                          }
                         }}
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        placeholder="e.g. 9927399"
                       />
-                      {renderFieldError("phone_number")}
                     </div>
                   </div>
 
@@ -4894,50 +5320,7 @@ const MoneyTransferNew = () => {
                       </div>
 
                       <div className="g2">
-                        <label id="field-foreign_currency">
-                          <span className="lbl">Foreign Currency</span>
-                          <input
-                            id="input-foreign-currency-receive"
-                            type="text"
-                            list="mt-currencies-list"
-                            className={`inp uppercase font-mono ${fieldErrors?.foreign_currency ? "!border-danger ring-1 ring-danger" : ""}`}
-                            value={form.foreign_currency ?? form.foreign_amount ?? ""}
-                            onChange={(e) => {
-                              const code = e.target.value.toUpperCase();
-                              handleChange("foreign_currency", code);
-                              handleChange("foreign_amount", code);
-                            }}
-                            placeholder="e.g. USD, AUD, EUR, PHP"
-                            maxLength={10}
-                            disabled={isFormLocked}
-                          />
-                          <datalist id="mt-currencies-list">
-                            {(linkOptionsMap["Currency"] || [
-                              { value: "USD", label: "USD - US Dollar" },
-                              { value: "AUD", label: "AUD - Australian Dollar" },
-                              { value: "NZD", label: "NZD - New Zealand Dollar" },
-                              { value: "EUR", label: "EUR - Euro" },
-                              { value: "GBP", label: "GBP - British Pound" },
-                              { value: "CAD", label: "CAD - Canadian Dollar" },
-                              { value: "PHP", label: "PHP - Philippine Peso" },
-                              { value: "INR", label: "INR - Indian Rupee" },
-                              { value: "FJD", label: "FJD - Fiji Dollar" },
-                              { value: "JPY", label: "JPY - Japanese Yen" },
-                              { value: "CNY", label: "CNY - Chinese Yuan" },
-                              { value: "SGD", label: "SGD - Singapore Dollar" },
-                              { value: "PGK", label: "PGK - PNG Kina" },
-                              { value: "SBD", label: "SBD - Solomon Islands Dollar" },
-                              { value: "VUV", label: "VUV - Vanuatu Vatu" },
-                              { value: "WST", label: "WST - Samoan Tala" },
-                              { value: "TOP", label: "TOP - Tongan Paʻanga" },
-                            ]).map((c) => (
-                              <option key={c.value} value={c.value}>
-                                {c.label || c.value}
-                              </option>
-                            ))}
-                          </datalist>
-                          {renderFieldError("foreign_currency")}
-                        </label>
+                        {renderForeignAmountField("input-foreign-amount-receive")}
                       </div>
                     </div>
                   ) : (
@@ -4983,25 +5366,7 @@ const MoneyTransferNew = () => {
                       </div>
 
                       <div className="g2">
-                        <label id="field-foreign_currency">
-                          <span className="lbl">Foreign Currency</span>
-                          <input
-                            id="input-foreign-currency-send"
-                            type="text"
-                            list="mt-currencies-list"
-                            className={`inp uppercase font-mono ${fieldErrors?.foreign_currency ? "!border-danger ring-1 ring-danger" : ""}`}
-                            value={form.foreign_currency ?? form.foreign_amount ?? ""}
-                            onChange={(e) => {
-                              const code = e.target.value.toUpperCase();
-                              handleChange("foreign_currency", code);
-                              handleChange("foreign_amount", code);
-                            }}
-                            placeholder="e.g. USD, AUD, EUR, PHP"
-                            maxLength={10}
-                            disabled={isFormLocked}
-                          />
-                          {renderFieldError("foreign_currency")}
-                        </label>
+                        {renderForeignAmountField("input-foreign-amount-send")}
 
                         <label id="field-exchange_rate">
                           <span className="lbl">Exchange Rate</span>
@@ -5226,14 +5591,14 @@ const MoneyTransferNew = () => {
                   className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
                   role="button"
                   tabIndex={0}
-                  onClick={() => scrollToErrorField('full_name')}
-                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToErrorField('full_name')}
-                  title="Jump to Customer verification"
+                  onClick={() => scrollToErrorField(customerInfoChecklist.firstInvalidField || 'first_name')}
+                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToErrorField(customerInfoChecklist.firstInvalidField || 'first_name')}
+                  title="Jump to Customer Information"
                 >
-                  <span className={`dot ${customerFound || form.full_name ? "" : "o"}`}>
-                    {(customerFound || form.full_name) ? "✓" : ""}
+                  <span className={`dot ${customerInfoChecklist.isValid ? "" : "o"}`}>
+                    {customerInfoChecklist.isValid ? "✓" : ""}
                   </span>
-                  <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Customer verified</span>
+                  <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Customer Information</span>
                 </div>
 
                 <div

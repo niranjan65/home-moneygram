@@ -413,7 +413,7 @@ export const ReviewStep = ({
     data.full_name ||
     data.fullName ||
     data.idName ||
-    [data.firstName, data.lastName].filter(Boolean).join(' ') ||
+    [data.firstName, data.middleName, data.lastName, data.secondLastName].filter(Boolean).join(' ') ||
     (senderName && senderName !== 'John Doe' ? senderName : '—');
 
   const customerId =

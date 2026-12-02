@@ -19,6 +19,7 @@ import { DenominationSection } from '../../features/exchange/components/sections
 import { SectionCard, getIdExpiryStatus, FieldLabel, ErrorMsg, fieldCls, selectCls } from './FormUtilities';
 import { RbfComplianceSection } from './RbfComplianceSection';
 import { fetchCustomerLastTransaction, extractExchangePrefill } from '../../features/exchange/api/lastTransaction';
+import { validateCustomerChecklistInfo } from '../../utils/customerInfoChecklist';
 
 export const ReceiverForm = ({
   initialData,
@@ -35,6 +36,7 @@ export const ReceiverForm = ({
       documents: initialData?.documents,
       country: initialData?.country || '',
       firstName: initialData?.firstName || '',
+      middleName: initialData?.middleName || '',
       lastName: initialData?.lastName || '',
       customer_id: initialData?.customer_id || '',
       email: initialData?.email || '',
@@ -46,7 +48,6 @@ export const ReceiverForm = ({
       destination: initialData?.destination || '',
       airwaysName: initialData?.airwaysName || '',
       flightNumber: initialData?.flightNumber || '',
-      pnrNumber: initialData?.pnrNumber || '',
       ticket: initialData?.ticket || null,
       phone_number: initialData?.phone_number || initialData?.phoneNumber || '',
       pastReceiver: initialData?.pastReceiver || 'New Receiver',
@@ -59,7 +60,7 @@ export const ReceiverForm = ({
       occupation: initialData?.occupation || '',
       secondLastName: initialData?.secondLastName || '',
       tinNumber: initialData?.tinNumber || '',
-      oet_code: initialData?.oet_code || '18',
+      oet_code: initialData?.oet_code || '',
       risk_level: initialData?.risk_level || '',
       purposeOfTransaction: initialData?.purposeOfTransaction || '',
       remarks: initialData?.remarks || '',
@@ -80,6 +81,7 @@ export const ReceiverForm = ({
   const [stockError, setStockError] = useState('');
   const [stockLoading, setStockLoading] = useState(false);
   const [cashAccountError, setCashAccountError] = useState('');
+  const [phoneCountry, setPhoneCountry] = useState('FJ');
   const stockErrorRef = useRef(null);
 
   const loginUser = useUser();
@@ -190,7 +192,7 @@ export const ReceiverForm = ({
   const senderInfo = exchangeType === 'BUY' ? foreignCurrencyInfo : baseCurrencyInfo;
   const receiverInfo = exchangeType === 'BUY' ? baseCurrencyInfo : foreignCurrencyInfo;
   const rbfFjdAmount = Number(
-    exchangeType === 'BUY' ? fjdSendAmount : (exchangePreview?.rawAmount || 0)
+    exchangeType === 'BUY' ? exchangePreview?.rawAmount || 0 : (exchangePreview?.formatted || 0)
   );
 
   // ── Shared stock check (called on blur + on submit) ────────────────────────────
@@ -351,14 +353,30 @@ export const ReceiverForm = ({
 
   const [currentCustomer, setCurrentCustomer] = useState(() => {
     if (initialData?.selectedCustomer) return initialData.selectedCustomer;
-    if (initialData?.customer_id || initialData?.idName || initialData?.firstName) {
-      const fullName = initialData.idName || [initialData.firstName, initialData.lastName].filter(Boolean).join(' ');
+    if (
+      initialData?.selectedCustomer !== null &&
+      (initialData?.customer_id || initialData?.idName || initialData?.firstName)
+    ) {
+      const fullName =
+        initialData.idName ||
+        [
+          initialData.firstName,
+          initialData.middleName,
+          initialData.lastName,
+          initialData.secondLastName,
+        ]
+          .filter(Boolean)
+          .join(' ');
       return {
         name: initialData.customer_id,
         customer_id: initialData.customer_id,
         custom_customer_id: initialData.customer_id,
         customer_name: fullName,
         custom_full_name: fullName,
+        custom_first_name: initialData.firstName || '',
+        custom_middle_name: initialData.middleName || '',
+        custom_last_name: initialData.lastName || '',
+        custom_second_last_name_family_name: initialData.secondLastName || '',
         phone_number: initialData.phone_number || initialData.phoneNumber,
         mobile_no: initialData.phone_number || initialData.phoneNumber,
       };
@@ -381,12 +399,14 @@ export const ReceiverForm = ({
     setStockError('');
     setCashAccountError('');
     setComplianceAssessment(null);
+    setPhoneCountry('FJ');
 
     // 4. Reset form fields (preserving exchangeType)
     methods.reset({
       documents: [],
       country: '',
       firstName: '',
+      middleName: '',
       lastName: '',
       customer_id: '',
       email: '',
@@ -398,7 +418,6 @@ export const ReceiverForm = ({
       destination: '',
       airwaysName: '',
       flightNumber: '',
-      pnrNumber: '',
       ticket: null,
       phone_number: '',
       pastReceiver: 'New Receiver',
@@ -411,7 +430,7 @@ export const ReceiverForm = ({
       occupation: '',
       secondLastName: '',
       tinNumber: '',
-      oet_code: '18',
+      oet_code: '',
       risk_level: '',
       purposeOfTransaction: '',
       remarks: '',
@@ -433,7 +452,7 @@ export const ReceiverForm = ({
 
     // Explicitly reset travel and transaction-specific fields so no residual data persists
     const txFieldsToReset = [
-      'destination', 'airwaysName', 'flightNumber', 'pnrNumber', 'travelDate',
+      'destination', 'airwaysName', 'flightNumber', 'travelDate',
       'ticket', 'pastReceiver', 'rbf_purpose', 'source_of_funds', 'nationality',
       'residency_status', 'passport_endorsed', 'tf_form_reference', 'remarks'
     ];
@@ -543,7 +562,6 @@ export const ReceiverForm = ({
     );
 
     const fields = [
-      { fieldname: 'customer_id', label: 'Customer ID', isFilled: Boolean(watchedValues.customer_id?.trim?.() && (currentCustomer || watchedValues.firstName?.trim?.() || watchedValues.idName?.trim?.())) },
       { fieldname: 'firstName', label: 'First Name', isFilled: Boolean(watchedValues.firstName?.trim?.()) },
       { fieldname: 'lastName', label: 'Last Name', isFilled: Boolean(watchedValues.lastName?.trim?.()) },
       { fieldname: 'dateOfBirth', label: 'Date of Birth', isFilled: Boolean(watchedValues.dateOfBirth) },
@@ -577,6 +595,39 @@ export const ReceiverForm = ({
     };
   }, [watchedValues, exchangeType, sendAmount, documentRows]);
 
+  const customerChecklist = React.useMemo(
+    () =>
+      validateCustomerChecklistInfo(
+        {
+          first_name: watchedValues.firstName,
+          middle_name: watchedValues.middleName,
+          last_name: watchedValues.lastName,
+          second_last_name_family_name: watchedValues.secondLastName,
+          phone_number: watchedValues.phone_number,
+          dob: watchedValues.dateOfBirth,
+          risk_level: watchedValues.risk_level,
+        },
+        {
+          phoneCountry,
+          requirePhone: false,
+          requireTin: false,
+          minDobAgeYears: 18,
+          minFirstNameLength: 2,
+          minOptionalNameLength: 2,
+        }
+      ),
+    [
+      watchedValues.firstName,
+      watchedValues.middleName,
+      watchedValues.lastName,
+      watchedValues.secondLastName,
+      watchedValues.phone_number,
+      watchedValues.dateOfBirth,
+      watchedValues.risk_level,
+      phoneCountry,
+    ]
+  );
+
   const lastProgressRef = React.useRef('');
   useEffect(() => {
     const payload = {
@@ -585,14 +636,15 @@ export const ReceiverForm = ({
       requiredFieldsInfo,
       hasExpiredId,
       hasMissingComplianceDocs,
-      customerVerified: Boolean(watchedValues.customer_id && (watchedValues.firstName || currentCustomer)),
+      customerVerified: customerChecklist.isValid,
+      customerFirstInvalidField: customerChecklist.firstInvalidField,
       amountDone: Boolean(Number(sendAmount || 0) > 0 && effectiveRate),
       complianceDone: Boolean(watchedValues.rbf_purpose && !hasMissingComplianceDocs),
       docsDone: Boolean(documentRows?.length > 0 && !hasExpiredId),
       fjdTotal: Number(exchangeType === 'BUY' ? fjdSendAmount || 0 : exchangePreview?.rawAmount || 0),
     };
 
-    const key = `${payload.completedCount}|${payload.totalCount}|${payload.hasExpiredId}|${payload.hasMissingComplianceDocs}|${payload.customerVerified}|${payload.amountDone}|${payload.complianceDone}|${payload.docsDone}|${payload.fjdTotal}`;
+    const key = `${payload.completedCount}|${payload.totalCount}|${payload.hasExpiredId}|${payload.hasMissingComplianceDocs}|${payload.customerVerified}|${payload.customerFirstInvalidField}|${payload.amountDone}|${payload.complianceDone}|${payload.docsDone}|${payload.fjdTotal}`;
 
     if (key !== lastProgressRef.current) {
       lastProgressRef.current = key;
@@ -603,9 +655,8 @@ export const ReceiverForm = ({
     requiredFieldsInfo.totalCount,
     hasExpiredId,
     hasMissingComplianceDocs,
-    watchedValues.customer_id,
-    watchedValues.firstName,
-    currentCustomer,
+    customerChecklist.isValid,
+    customerChecklist.firstInvalidField,
     sendAmount,
     effectiveRate,
     watchedValues.rbf_purpose,
@@ -618,7 +669,7 @@ export const ReceiverForm = ({
 
   const scrollToErrorField = (fieldname) => {
     let el = null;
-    if (fieldname === 'customer_id') el = document.getElementById('field-customerId') || document.getElementById('field-idName');
+    if (fieldname === 'customer_id') el = document.getElementById('field-customerId') || document.getElementById('field-firstName') || document.getElementById('field-customer-search');
     else if (fieldname === 'id_expiry_date') el = document.getElementById('field-idExpiryDate');
     else if (fieldname === 'documents' || fieldname === 'docFile') el = document.getElementById('exchange-documents') || document.getElementById('field-documents') || document.getElementById('field-docFile');
     else if (fieldname === 'compliance') el = document.getElementById('section-rbf-compliance') || document.getElementById('rbf-compliance-section');
@@ -773,8 +824,16 @@ export const ReceiverForm = ({
       return;
     }
 
+    const computedIdName =
+      (data.idName || '').trim() ||
+      [data.firstName, data.middleName, data.lastName, data.secondLastName]
+        .map((part) => (part || '').trim())
+        .filter(Boolean)
+        .join(' ');
+
     onContinue?.({
       ...data,
+      idName: computedIdName,
       documents: uploadedDocuments,
       idType: data.government_id === 'Passport' ? 'PASSPORT' : 'GOVERNMENT_ID',
       docFile: uploadedDocuments.find(row => row.document_type === data.government_id)?.attachment || uploadedDocuments[0]?.attachment || null,
@@ -802,7 +861,6 @@ export const ReceiverForm = ({
       destination: data.destination,
       airwaysName: data.airwaysName,
       flightNumber: data.flightNumber,
-      pnrNumber: data.pnrNumber,
       ticket: data.ticket || null,
       phone_number: data.phone_number || data.phoneNumber || '',
       rbf_purpose: data.rbf_purpose || null,
@@ -841,10 +899,10 @@ export const ReceiverForm = ({
   // Ordered list of fields: text-focusable ones use setFocus, file ones use element id scroll
   const FIELD_ORDER = [
     'exchangeType', 'oet_code', 'risk_level', 'remarks',
-    'idName', 'phone_number', 'dateOfBirth', 'government_id', 'idNumber', 'id_issue_date', 'id_expiry_date',
-    'idIssueCountry', 'idIssueState', 'docFile', 'travelDate', 'destination', 'airwaysName', 'flightNumber', 'pnrNumber', 'ticket',
+    'firstName', 'middleName', 'lastName', 'secondLastName', 'phone_number', 'dateOfBirth', 'government_id', 'idNumber', 'id_issue_date', 'id_expiry_date',
+    'idIssueCountry', 'idIssueState', 'docFile', 'travelDate', 'destination', 'airwaysName', 'flightNumber', 'ticket',
     'tinNumber',
-    'firstName', 'lastName', 'city', 'country',
+    'city', 'country',
   ];
   const FILE_FIELDS = new Set(['docFile', 'ticket']);
 
@@ -1049,6 +1107,7 @@ export const ReceiverForm = ({
               exchangeType={exchangeType}
               onCustomerChange={handleCustomerStateChange}
               onResetAllFields={handleResetAllFields}
+              onPhoneCountryChange={setPhoneCountry}
               selectedCustomer={currentCustomer}
             />
 
@@ -1077,7 +1136,7 @@ export const ReceiverForm = ({
                       <select
                         {...methods.register('oet_code', { required: 'OET Code is required' })}
                         className={selectCls(methods.formState.errors.oet_code)}
-                        value={methods.watch('oet_code') || '18'}
+                        value={methods.watch('oet_code') || ''}
                         onChange={(e) => {
                           methods.setValue('oet_code', e.target.value, { shouldValidate: true, shouldDirty: true });
                         }}

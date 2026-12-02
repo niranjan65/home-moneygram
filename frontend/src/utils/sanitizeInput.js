@@ -50,3 +50,50 @@ export const isAllowedAlphanumericWithSpaces = (data) => {
   if (!data) return true;
   return /^[\p{L}\p{N}\s]+$/u.test(data);
 };
+
+/**
+ * Disallows ANY special characters and numbers.
+ * Allows letters (Unicode support) and spaces only.
+ *
+ * @param {string|any} str
+ * @returns {string}
+ */
+export const sanitizeLettersWithSpaces = (str) => {
+  if (!str) return '';
+  return String(str).replace(/[^\p{L}\s]/gu, '');
+};
+
+/**
+ * Checks if incoming input characters are letters or spaces only (used for onBeforeInput).
+ * Disallows all digits and special characters.
+ *
+ * @param {string} data
+ * @returns {boolean}
+ */
+export const isAllowedLettersWithSpaces = (data) => {
+  if (!data) return true;
+  return /^[\p{L}\s]+$/u.test(data);
+};
+
+/**
+ * Strips all non-digit characters (allows numbers 0-9 only).
+ *
+ * @param {string|any} str
+ * @returns {string}
+ */
+export const sanitizeDigitsOnly = (str) => {
+  if (!str) return '';
+  return String(str).replace(/\D/g, '');
+};
+
+/**
+ * Checks if incoming input characters are digits only (used for onBeforeInput).
+ * Disallows letters and symbols.
+ *
+ * @param {string} data
+ * @returns {boolean}
+ */
+export const isAllowedDigitsOnly = (data) => {
+  if (!data) return true;
+  return /^\d+$/u.test(data);
+};

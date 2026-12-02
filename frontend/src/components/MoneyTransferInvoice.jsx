@@ -153,7 +153,15 @@ export const MoneyTransferInvoiceDocument = ({ invoiceData }) => {
   const customerId = d.customer || d.customer_id || '';
   const dob = d.dob || d.custom_date_of_birth || '';
   const contactEmail = d.contact_email || d.email || '';
-  const contactMobile = d.contact_mobile || d.phone || d.mobile || d.mobile_no || '';
+  const contactMobile =
+    d.contact_mobile ||
+    d.phone_number ||
+    d.mobile_no ||
+    d.phone ||
+    d.mobile ||
+    d.contact_number ||
+    d.custom_contact_number ||
+    '';
 
   // Transaction type: Send / Receive
   const transactionType = (d.transfer_type || d.transaction_type || 'Send').toUpperCase();

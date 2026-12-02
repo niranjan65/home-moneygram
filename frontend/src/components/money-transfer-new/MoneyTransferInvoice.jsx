@@ -153,12 +153,29 @@ export const MoneyTransferInvoiceDocument = ({ invoiceData }) => {
   const customerId = d.customer || d.customer_id || '';
   const dob = d.dob || d.custom_date_of_birth || '';
   const contactEmail = d.contact_email || d.email || '';
-  const contactMobile = d.contact_mobile || d.phone || d.mobile || d.mobile_no || '';
+  const contactMobile =
+    d.contact_mobile ||
+    d.phone_number ||
+    d.mobile_no ||
+    d.phone ||
+    d.mobile ||
+    d.contact_number ||
+    d.custom_contact_number ||
+    '';
 
   // Remittance receiver / sender details
   const beneficiaryName = d.beneficiary_name || d.receiver_name || '';
   const destinationCountry = d.destination_country || '';
-  const foreignCurrency = d.foreign_currency || d.foreign_amount || '';
+  const rawForeignAmount = d.foreign_amount ?? d.foreign_currency ?? '';
+  const hasForeignAmount =
+    rawForeignAmount !== '' &&
+    rawForeignAmount !== null &&
+    rawForeignAmount !== undefined &&
+    (!isNaN(Number(rawForeignAmount)) ? Number(rawForeignAmount) > 0 : true);
+  const foreignAmount =
+    hasForeignAmount && !isNaN(Number(rawForeignAmount))
+      ? fmt(rawForeignAmount)
+      : String(rawForeignAmount);
   const exchangeRate = d.exchange_rate || d.exchange_ate || '';
   const feesCharged = d.fees_charged || '';
   const senderName = d.sender_name || '';
@@ -336,7 +353,7 @@ export const MoneyTransferInvoiceDocument = ({ invoiceData }) => {
       </div>
 
       {/* ── Receiver / Sender Transaction Details ───────────────────────── */}
-      {(beneficiaryName || senderName || foreignCurrency || destinationCountry || sentCountry) && (
+      {(beneficiaryName || senderName || hasForeignAmount || destinationCountry || sentCountry) && (
         <div className="bg-slate-50 p-3.5 rounded-lg border border-slate-100 mb-4">
           <h3 className="text-[10px] font-bold uppercase text-blue-600 mb-2 tracking-wider">
             {transactionType === 'RECEIVE' ? 'Sender Details' : 'Receiver Details'}
@@ -356,10 +373,10 @@ export const MoneyTransferInvoiceDocument = ({ invoiceData }) => {
                     <span className="font-semibold text-slate-900 break-words">{sentCountry}</span>
                   </div>
                 )}
-                {foreignCurrency && (
+                {hasForeignAmount && (
                   <div>
-                    <span className="text-slate-500 font-medium block text-[10px] uppercase">Foreign Currency:</span>
-                    <span className="font-semibold text-slate-900 font-mono">{foreignCurrency}</span>
+                    <span className="text-slate-500 font-medium block text-[10px] uppercase">Foreign Amount:</span>
+                    <span className="font-semibold text-slate-900 font-mono">{foreignAmount}</span>
                   </div>
                 )}
               </>
@@ -377,10 +394,10 @@ export const MoneyTransferInvoiceDocument = ({ invoiceData }) => {
                     <span className="font-semibold text-slate-900 break-words">{destinationCountry}</span>
                   </div>
                 )}
-                {foreignCurrency && (
+                {hasForeignAmount && (
                   <div>
-                    <span className="text-slate-500 font-medium block text-[10px] uppercase">Foreign Currency:</span>
-                    <span className="font-semibold text-slate-900 font-mono">{foreignCurrency}</span>
+                    <span className="text-slate-500 font-medium block text-[10px] uppercase">Foreign Amount:</span>
+                    <span className="font-semibold text-slate-900 font-mono">{foreignAmount}</span>
                   </div>
                 )}
                 {exchangeRate ? (

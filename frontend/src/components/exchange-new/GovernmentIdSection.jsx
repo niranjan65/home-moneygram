@@ -23,6 +23,7 @@ import {
   Hash,
   QrCode,
   User,
+  UserPlus,
   RefreshCw,
   Search,
   Phone,
@@ -43,17 +44,72 @@ import { useUser } from "../../context/UserContext";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import CustomerSelfieModal from "./CustomerSelfieModal";
+import PhoneNumberInput from "../common/PhoneNumberInput";
 import {
-  sanitizeCustomerInput,
-  isAllowedCustomerChar,
+  normalizePhoneInputValue,
+  validatePhoneNumber,
+} from "../../utils/phoneValidation";
+import {
   sanitizeAlphanumericWithSpaces,
   isAllowedAlphanumericWithSpaces,
+  sanitizeLettersWithSpaces,
+  isAllowedLettersWithSpaces,
+  sanitizeDigitsOnly,
 } from "../../utils/sanitizeInput";
+import {
+  buildFullName,
+  splitFullNameFallback,
+  resolveCustomerNameParts,
+} from "../../utils/customerName";
+
+const getCustomerDisplayName = (c) =>
+  resolveCustomerNameParts(c).fullName;
+
+const NAME_PART_FIELDS = [
+  {
+    name: "firstName",
+    label: "First/Given Name",
+    placeholder: "e.g. Maria",
+    required: true,
+    rules: {
+      required: "First name is required",
+      minLength: { value: 2, message: "Too short" },
+    },
+  },
+  {
+    name: "middleName",
+    label: "Middle Name",
+    placeholder: "optional",
+    required: false,
+    rules: {
+      minLength: { value: 2, message: "Too short" },
+    },
+  },
+  {
+    name: "lastName",
+    label: "Last/Family Name",
+    placeholder: "e.g. Garcia",
+    required: true,
+    rules: {
+      required: "Last name is required",
+    },
+  },
+  {
+    name: "secondLastName",
+    label: "Second Last/Family Name",
+    placeholder: "optional",
+    required: false,
+    rules: {
+      minLength: { value: 2, message: "Too short" },
+    },
+  },
+];
 
 export const GovernmentIdSection = ({
   exchangeType,
   onCustomerChange,
   onResetAllFields,
+  onPhoneCountryChange,
   useDocumentTable = false,
   prefillCustomerId = "",
   selectedCustomer: controlledCustomer,
@@ -78,12 +134,12 @@ export const GovernmentIdSection = ({
   const [ticketFile, setTicketFile] = useState(null);
   const [ticketDragOver, setTicketDragOver] = useState(false);
   const [isSelfieModalOpen, setIsSelfieModalOpen] = useState(false);
+  const [phoneCountry, setPhoneCountry] = useState("FJ");
 
   const {
     previewUrl,
     previewFile,
     fetchAndFillCustomer,
-    clearCustomerData,
     removeFile,
     handleFile,
   } = useCustomer({ autoFillDocument: true });
@@ -118,6 +174,29 @@ export const GovernmentIdSection = ({
     controlledCustomer || null,
   );
 
+  const firstNameVal = watch("firstName");
+  const middleNameVal = watch("middleName");
+  const lastNameVal = watch("lastName");
+  const secondLastNameVal = watch("secondLastName");
+  const computedFullName = useMemo(
+    () => buildFullName(firstNameVal, middleNameVal, lastNameVal, secondLastNameVal),
+    [firstNameVal, middleNameVal, lastNameVal, secondLastNameVal],
+  );
+
+  // ── Unified Customer Search State ──
+  const [isSearchDropdownOpen, setIsSearchDropdownOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState(() =>
+    getCustomerDisplayName(controlledCustomer) || "",
+  );
+  const [customers, setCustomers] = useState([]);
+  const [customersLoading, setCustomersLoading] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const searchContainerRef = useRef(null);
+  const searchDebounceRef = useRef(null);
+  const masterListRef = useRef([]);
+  const activeSearchTermRef = useRef("");
+  const requestPrefillAppliedRef = useRef(false);
+
   useEffect(() => {
     if (controlledCustomer === null && selectedCustomer !== null) {
       setSelectedCustomer(null);
@@ -127,77 +206,25 @@ export const GovernmentIdSection = ({
         selectedCustomer.name !== controlledCustomer.name)
     ) {
       setSelectedCustomer(controlledCustomer);
-      const cName =
-        controlledCustomer.custom_full_name ||
-        controlledCustomer.customer_name ||
-        controlledCustomer.name ||
-        "";
-      if (cName) setNameQuery(cName);
-      const cPhone =
-        controlledCustomer.phone_number ||
-        controlledCustomer.mobile_no ||
-        "";
-      if (cPhone) setPhoneQuery(cPhone);
-      const cId =
-        controlledCustomer.custom_customer_id ||
-        controlledCustomer.customer_id ||
-        controlledCustomer.name ||
-        "";
-      if (cId) setIdQuery(cId);
+      const cName = getCustomerDisplayName(controlledCustomer);
+      if (cName) setSearchQuery(cName);
     }
   }, [controlledCustomer]);
 
-  // ── Fuzzy Customer Search State ──
-  const [isNameDropdownOpen, setIsNameDropdownOpen] = useState(false);
-  const [nameQuery, setNameQuery] = useState(() => {
-    return (
-      controlledCustomer?.custom_full_name ||
-      controlledCustomer?.customer_name ||
-      getValues("idName") ||
-      ""
-    );
-  });
-  const [customers, setCustomers] = useState([]);
-  const [customersLoading, setCustomersLoading] = useState(false);
-  const [highlightedIndex, setHighlightedIndex] = useState(-1);
-  const nameContainerRef = useRef(null);
-  const nameDebounceRef = useRef(null);
-  const masterListRef = useRef([]);
-
-  // ── Phone Number Search State ──
-  const [isPhoneDropdownOpen, setIsPhoneDropdownOpen] = useState(false);
-  const [phoneQuery, setPhoneQuery] = useState(() => {
-    return (
-      controlledCustomer?.phone_number ||
-      controlledCustomer?.mobile_no ||
-      getValues("phone_number") ||
-      getValues("phoneNumber") ||
-      ""
-    );
-  });
-  const [phoneHighlightedIndex, setPhoneHighlightedIndex] = useState(-1);
-  const phoneContainerRef = useRef(null);
-  const phoneDebounceRef = useRef(null);
-
-  // ── Customer ID Search State ──
-  const [isIdSearchMode, setIsIdSearchMode] = useState(false);
-  const [isIdDropdownOpen, setIsIdDropdownOpen] = useState(false);
-  const [idQuery, setIdQuery] = useState(() => {
-    return (
-      controlledCustomer?.custom_customer_id ||
-      controlledCustomer?.customer_id ||
-      getValues("customer_id") ||
-      ""
-    );
-  });
-  const [idHighlightedIndex, setIdHighlightedIndex] = useState(-1);
-  const idContainerRef = useRef(null);
-  const idDebounceRef = useRef(null);
-  const requestPrefillAppliedRef = useRef(false);
+  // Auto-compute full name (idName) when creating a new customer
+  useEffect(() => {
+    if (!selectedCustomer) {
+      if ((getValues("idName") || "") !== computedFullName) {
+        setValue("idName", computedFullName, {
+          shouldDirty: Boolean(computedFullName),
+        });
+      }
+    }
+  }, [computedFullName, selectedCustomer, setValue, getValues]);
 
   // Clear all fields that were auto-fetched from previous customer
   const clearFetchedFields = useCallback(
-    async (keepName = true) => {
+    async (keepSearch = false) => {
       setValue("firstName", "");
       setValue("middleName", "");
       setValue("lastName", "");
@@ -205,17 +232,13 @@ export const GovernmentIdSection = ({
       setValue("email", "");
       setValue("phone_number", "");
       setValue("phoneNumber", "");
+      setPhoneCountry("FJ");
+      onPhoneCountryChange?.("FJ");
       setValue("dateOfBirth", "");
       setValue("id_issue_date", null);
       setValue("id_expiry_date", null);
-      setValue(
-        "government_id",
-        exchangeType === "SELL" ? "Passport" : "Passport",
-      );
-      setValue(
-        "idType",
-        exchangeType === "SELL" ? "Passport" : "Passport",
-      );
+      setValue("government_id", "Passport");
+      setValue("idType", "Passport");
       setValue("idNumber", "");
       setValue("idIssueCountry", "");
       setValue("idIssueState", "");
@@ -226,15 +249,13 @@ export const GovernmentIdSection = ({
       if (useDocumentTable) setValue("documents", undefined);
       setValue("docFile", null);
       setValue("risk_level", "");
+      setValue("idName", "");
 
       removeFile();
-      setPhoneQuery("");
-      setIdQuery("");
       setSelectedCustomer(null);
 
-      if (!keepName) {
-        setValue("idName", "");
-        setNameQuery("");
+      if (!keepSearch) {
+        setSearchQuery("");
         setValue("customer_id", "");
       } else if (loginUser?.user) {
         try {
@@ -258,9 +279,9 @@ export const GovernmentIdSection = ({
     [
       setValue,
       removeFile,
-      exchangeType,
       loginUser,
       onCustomerChange,
+      onPhoneCountryChange,
       useDocumentTable,
     ],
   );
@@ -270,72 +291,38 @@ export const GovernmentIdSection = ({
     // Do not reset the form when editing details
   }, []);
 
-  // Auto-generate unique 6-character Customer ID only when customer details are being entered (not on empty load)
+  // Auto-generate unique Customer ID only when customer name details are being entered
   useEffect(() => {
     if (
       !customerId &&
       loginUser?.user &&
-      !isIdSearchMode &&
-      (nameQuery?.trim() ||
-        watch("idName")?.trim() ||
-        watch("firstName")?.trim())
+      !selectedCustomer &&
+      (firstNameVal?.trim() ||
+        lastNameVal?.trim() ||
+        idName?.trim())
     ) {
       fetchNewCustomerId(loginUser).then((code) => {
         if (code) setValue("customer_id", code);
       });
     }
-  }, [customerId, loginUser, setValue, isIdSearchMode, nameQuery, watch]);
+  }, [
+    customerId,
+    loginUser,
+    setValue,
+    selectedCustomer,
+    firstNameVal,
+    lastNameVal,
+    idName,
+  ]);
 
-  const handleRegenerateId = async () => {
-    const code = await fetchNewCustomerId(loginUser);
-    if (code) setValue("customer_id", code);
-  };
-
-  const handleCancelIdSearch = async () => {
-    setIsIdSearchMode(false);
-    setIsIdDropdownOpen(false);
-    setIdQuery("");
-    if (!selectedCustomer) {
-      if (
-        nameQuery?.trim() ||
-        watch("idName")?.trim() ||
-        watch("firstName")?.trim()
-      ) {
-        const code = await fetchNewCustomerId(loginUser);
-        if (code)
-          setValue("customer_id", code, { shouldValidate: true });
-      } else {
-        setValue("customer_id", "");
-      }
-    } else {
-      const curId =
-        selectedCustomer.custom_customer_id ||
-        selectedCustomer.customer_id ||
-        selectedCustomer.name;
-      setValue("customer_id", curId, { shouldValidate: true });
-    }
-  };
-
-  // Close dropdowns on outside click
+  // Close search dropdown on outside click
   useEffect(() => {
     const handleOutsideClick = (e) => {
       if (
-        nameContainerRef.current &&
-        !nameContainerRef.current.contains(e.target)
+        searchContainerRef.current &&
+        !searchContainerRef.current.contains(e.target)
       ) {
-        setIsNameDropdownOpen(false);
-      }
-      if (
-        phoneContainerRef.current &&
-        !phoneContainerRef.current.contains(e.target)
-      ) {
-        setIsPhoneDropdownOpen(false);
-      }
-      if (
-        idContainerRef.current &&
-        !idContainerRef.current.contains(e.target)
-      ) {
-        setIsIdDropdownOpen(false);
+        setIsSearchDropdownOpen(false);
       }
     };
     document.addEventListener("mousedown", handleOutsideClick);
@@ -347,6 +334,8 @@ export const GovernmentIdSection = ({
   const searchCustomers = useCallback(
     async (searchTerm = "") => {
       if (!loginUser?.user) return;
+      const trimmedTerm = searchTerm.trim();
+      activeSearchTermRef.current = trimmedTerm.toLowerCase();
       setCustomersLoading(true);
       try {
         const authHeaders = {};
@@ -355,7 +344,7 @@ export const GovernmentIdSection = ({
           "/api/method/moneygram.moneygram.api.get_transactions.get_customers_list",
           {
             params: {
-              search: searchTerm.trim() || undefined,
+              search: trimmedTerm || undefined,
               limit: 25,
             },
             headers: authHeaders,
@@ -374,9 +363,8 @@ export const GovernmentIdSection = ({
         });
 
         // Direct search on Customer DocType by mobile_no, custom_customer_id, or name if searchTerm is provided
-        if (searchTerm.trim()) {
+        if (trimmedTerm) {
           try {
-            const sTerm = searchTerm.trim();
             const directCustRes = await axios.get(
               "/api/resource/Customer",
               {
@@ -393,19 +381,29 @@ export const GovernmentIdSection = ({
                     ],
                   ]),
                   or_filters: JSON.stringify([
-                    ["mobile_no", "like", `%${sTerm}%`],
+                    ["mobile_no", "like", `%${trimmedTerm}%`],
                     [
                       "custom_customer_id",
                       "like",
-                      `%${sTerm}%`,
+                      `%${trimmedTerm}%`,
                     ],
-                    ["name", "like", `%${sTerm}%`],
+                    ["name", "like", `%${trimmedTerm}%`],
                     [
                       "custom_full_name",
                       "like",
-                      `%${sTerm}%`,
+                      `%${trimmedTerm}%`,
                     ],
-                    ["customer_name", "like", `%${sTerm}%`],
+                    ["customer_name", "like", `%${trimmedTerm}%`],
+                    [
+                      "custom_first_name",
+                      "like",
+                      `%${trimmedTerm}%`,
+                    ],
+                    [
+                      "custom_last_name",
+                      "like",
+                      `%${trimmedTerm}%`,
+                    ],
                   ]),
                   fields: JSON.stringify([
                     "name",
@@ -413,6 +411,10 @@ export const GovernmentIdSection = ({
                     "customer_group",
                     "custom_customer_id",
                     "custom_full_name",
+                    "custom_first_name",
+                    "custom_middle_name",
+                    "custom_last_name",
+                    "custom_second_last_name_family_name",
                     "custom_date_of_birth",
                     "mobile_no",
                     "custom_government_id",
@@ -516,9 +518,9 @@ export const GovernmentIdSection = ({
     [loginUser],
   );
 
-  // Visible customers sorted by search match score
+  // Visible customers sorted by unified search match score (name / ID / phone)
   const visibleCustomers = useMemo(() => {
-    const q = (nameQuery || "").trim().toLowerCase();
+    const q = (searchQuery || "").trim().toLowerCase();
     const source = (
       masterListRef.current.length > 0 ? masterListRef.current : customers
     ).filter(
@@ -530,317 +532,179 @@ export const GovernmentIdSection = ({
       return source.slice(0, 20);
     }
 
-    const getFuzzyScore = (c, query) => {
-      if (!query) return 1;
-      const cleanQ = query.trim().toLowerCase();
-      const name = (
-        c.custom_full_name ||
-        c.customer_name ||
-        ""
+    const queryTokens = q.split(/\s+/).filter(Boolean);
+    const cleanDigits = q.replace(/[\s\-()+]/g, "");
+    const isPhoneLikeQuery = /^[\d\s\-()+]+$/.test(q) || cleanDigits.length >= 4;
+
+    const getSearchScore = (c) => {
+      const displayName = getCustomerDisplayName(c).toLowerCase();
+      const partsName = buildFullName(
+        c.custom_first_name,
+        c.custom_middle_name,
+        c.custom_last_name,
+        c.custom_second_last_name_family_name,
       ).toLowerCase();
-      const id = (c.customer_id || c.name || "").toLowerCase();
-      const idNum = (c.id_number || "").toLowerCase();
-      const dob = (c.custom_date_of_birth || "").toLowerCase();
-      const phone = (
-        c.phone_number ||
-        c.mobile_no ||
-        c.phone ||
-        ""
-      ).toLowerCase();
-      const phoneDigits = phone.replace(/[\s\-\(\)\+]/g, "");
-      const cleanDigits = cleanQ.replace(/[\s\-\(\)\+]/g, "");
-
-      if (cleanDigits && phoneDigits) {
-        if (phoneDigits === cleanDigits) return 100;
-        if (phoneDigits.endsWith(cleanDigits)) return 98;
-        if (phoneDigits.startsWith(cleanDigits)) return 96;
-        if (cleanDigits.endsWith(phoneDigits)) return 94;
-        if (
-          phoneDigits.includes(cleanDigits) ||
-          cleanDigits.includes(phoneDigits)
-        )
-          return 88;
-      }
-
-      if (id === cleanQ) return 100;
-      if (name === cleanQ) return 95;
-      if (idNum === cleanQ) return 90;
-      if (id.startsWith(cleanQ)) return 85;
-      if (name.startsWith(cleanQ)) return 80;
-      if (idNum.startsWith(cleanQ)) return 75;
-      if (dob.includes(cleanQ)) return 70;
-      if (name.includes(cleanQ)) return 60;
-      if (id.includes(cleanQ)) return 55;
-      if (idNum.includes(cleanQ)) return 50;
-
-      return 0;
-    };
-
-    const scored = [];
-    const seen = new Set();
-
-    customers.forEach((c) => {
-      if ((c?.customer_group || "").trim().toLowerCase() === "dealer")
-        return;
-      const cId = c?.customer_id || c?.name;
-      if (!cId || seen.has(cId)) return;
-      seen.add(cId);
-      const score = getFuzzyScore(c, q);
-      if (score > 0) scored.push({ c, score });
-    });
-
-    masterListRef.current.forEach((c) => {
-      if ((c?.customer_group || "").trim().toLowerCase() === "dealer")
-        return;
-      const cId = c?.customer_id || c?.name;
-      if (!cId || seen.has(cId)) return;
-      seen.add(cId);
-      const score = getFuzzyScore(c, q);
-      if (score > 0) scored.push({ c, score });
-    });
-
-    scored.sort((a, b) => b.score - a.score);
-    return scored.map((item) => item.c).slice(0, 20);
-  }, [customers, nameQuery]);
-
-  // Visible customers for Phone Number field, filtered by phoneQuery
-  const visiblePhoneCustomers = useMemo(() => {
-    const q = (phoneQuery || "").trim().toLowerCase();
-    const source = (
-      masterListRef.current.length > 0 ? masterListRef.current : customers
-    ).filter(
-      (c) =>
-        c && (c.customer_group || "").trim().toLowerCase() !== "dealer",
-    );
-
-    if (!q) {
-      return source.slice(0, 20);
-    }
-
-    console.log(
-      `🔎 [MoneyExchange Phone Match Check] Typed: "${q}" | Evaluating customers in list:`,
-    );
-    source.forEach((c) => {
-      const custPhone = c.mobile_no || c.phone_number || c.phone || "";
-      const cleanTyped = q.replace(/[\s\-\(\)\+]/g, "");
-      const cleanCust = custPhone.replace(/[\s\-\(\)\+]/g, "");
-      const isMatch =
-        (cleanTyped &&
-          cleanCust &&
-          (cleanCust.includes(cleanTyped) ||
-            cleanTyped.includes(cleanCust))) ||
-        custPhone.toLowerCase().includes(q);
-      console.log(
-        `   👉 Customer: "${c.custom_full_name || c.customer_name || c.name}" | mobile_no: "${c.mobile_no || "(none)"}" | Match: ${isMatch ? "✅ MATCHED" : "❌ NO MATCH"
-        }`,
-      );
-    });
-
-    const cleanDigits = q.replace(/[\s\-\(\)\+]/g, "");
-
-    const getPhoneScore = (c) => {
-      const phone = (
-        c.phone_number ||
-        c.mobile_no ||
-        c.phone ||
-        ""
-      ).toLowerCase();
-      const phoneDigits = phone.replace(/[\s\-\(\)\+]/g, "");
-
-      if (cleanDigits && phoneDigits) {
-        if (phoneDigits === cleanDigits) return 100;
-        if (phoneDigits.endsWith(cleanDigits)) return 98;
-        if (phoneDigits.startsWith(cleanDigits)) return 96;
-        if (cleanDigits.endsWith(phoneDigits)) return 94;
-        if (
-          phoneDigits.includes(cleanDigits) ||
-          cleanDigits.includes(phoneDigits)
-        )
-          return 90;
-      }
-
-      if (phone && phone.includes(q)) return 88;
-
-      const name = (
-        c.custom_full_name ||
-        c.customer_name ||
-        ""
-      ).toLowerCase();
+      const combinedName = `${displayName} ${partsName}`.trim();
       const id = (
         c.custom_customer_id ||
         c.customer_id ||
         c.name ||
         ""
       ).toLowerCase();
-      if (id === q) return 80;
-      if (name === q) return 75;
-      if (id.startsWith(q)) return 70;
-      if (name.includes(q)) return 60;
+      const rawNameKey = (c.name || "").toLowerCase();
+      const idNum = (
+        c.id_number ||
+        c.custom_passport_number ||
+        c.custom_drivers_licence_number ||
+        c.custom_voter_id_number ||
+        c.custom_tin_number ||
+        ""
+      ).toLowerCase();
+      const dob = (c.custom_date_of_birth || "").toLowerCase();
+      const phone = (
+        c.phone_number ||
+        c.mobile_no ||
+        c.phone ||
+        c.contact_mobile_no ||
+        c.contact_phone ||
+        ""
+      ).toLowerCase();
+      const phoneDigits = phone.replace(/[\s\-()+]/g, "");
+
+      if (id === q || rawNameKey === q) return 100;
+
+      if (isPhoneLikeQuery && cleanDigits && phoneDigits) {
+        if (phoneDigits === cleanDigits) return 100;
+        if (phoneDigits.endsWith(cleanDigits)) return 98;
+        if (phoneDigits.startsWith(cleanDigits)) return 96;
+        if (cleanDigits.endsWith(phoneDigits)) return 94;
+        if (
+          phoneDigits.includes(cleanDigits) ||
+          cleanDigits.includes(phoneDigits)
+        ) {
+          return 90;
+        }
+      }
+
+      if (phone && phone.includes(q)) return 88;
+      if (displayName === q || partsName === q) return 95;
+      if (idNum === q) return 90;
+      if (id.startsWith(q)) return 85;
+      if (displayName.startsWith(q) || partsName.startsWith(q)) return 80;
+      if (idNum.startsWith(q)) return 75;
+      if (dob.includes(q)) return 70;
+      if (displayName.includes(q) || partsName.includes(q)) return 65;
+      if (
+        queryTokens.length > 1 &&
+        queryTokens.every((tok) => combinedName.includes(tok))
+      ) {
+        return 62;
+      }
+      if (id.includes(q) || rawNameKey.includes(q)) return 55;
+      if (idNum.includes(q)) return 50;
 
       return 0;
     };
 
     const scored = [];
     const seen = new Set();
+    const isLiveResultForCurrentQuery =
+      activeSearchTermRef.current === q;
 
     customers.forEach((c) => {
       if ((c?.customer_group || "").trim().toLowerCase() === "dealer")
         return;
-      const cId = c?.custom_customer_id || c?.customer_id || c?.name;
+      const cId = c?.name || c?.custom_customer_id || c?.customer_id;
       if (!cId || seen.has(cId)) return;
       seen.add(cId);
-      let score = getPhoneScore(c);
-      if (score === 0) {
-        score = 80;
+      const score = getSearchScore(c);
+      if (score > 0) {
+        scored.push({ c, score });
+      } else if (isLiveResultForCurrentQuery) {
+        // Keep backend-matched results (e.g. linked contact phone) at lower rank
+        scored.push({ c, score: 10 });
       }
-      scored.push({ c, score });
     });
 
     masterListRef.current.forEach((c) => {
       if ((c?.customer_group || "").trim().toLowerCase() === "dealer")
         return;
-      const cId = c?.custom_customer_id || c?.customer_id || c?.name;
+      const cId = c?.name || c?.custom_customer_id || c?.customer_id;
       if (!cId || seen.has(cId)) return;
       seen.add(cId);
-      const score = getPhoneScore(c);
+      const score = getSearchScore(c);
       if (score > 0) scored.push({ c, score });
     });
 
     scored.sort((a, b) => b.score - a.score);
-    const results = scored.map((item) => item.c).slice(0, 20);
+    return scored.map((item) => item.c).slice(0, 20);
+  }, [customers, searchQuery]);
 
-    console.log(
-      `📋 [MoneyExchange Matching Customers in Dropdown] (${results.length}):`,
-      results.map((c) => ({
-        name: c.custom_full_name || c.customer_name || c.name,
-        id: c.custom_customer_id || c.name,
-        mobile_no: c.mobile_no,
-      })),
-    );
-
-    return results;
-  }, [customers, phoneQuery]);
-
-  // Prevent typing of any disallowed special characters before input is inserted
-  const handleNameBeforeInput = (e) => {
-    if (e.data && !isAllowedCustomerChar(e.data)) {
+  // Prevent typing disallowed characters via validator
+  const handleSanitizedBeforeInput = (e, isAllowedFn) => {
+    if (e.data && !isAllowedFn(e.data)) {
       e.preventDefault();
     }
   };
 
-  // Sanitize text pasted into the customer name input
-  const handleNamePaste = (e) => {
+  // Update field after running sanitizer, optionally invoking a side-effect callback
+  const applySanitizedFieldValue = (fieldName, raw, sanitizeFn, onAfterSet) => {
+    const sanitized = sanitizeFn(raw);
+    setValue(fieldName, sanitized, {
+      shouldValidate: true,
+      shouldDirty: true,
+    });
+    onAfterSet?.(sanitized);
+    return sanitized;
+  };
+
+  // Sanitize pasted text in inputs with restricted character sets
+  const handleSanitizedPaste = (e, fieldName, sanitizeFn, onAfterSet) => {
     const pasted = e.clipboardData?.getData("text") || "";
-    const sanitized = sanitizeCustomerInput(pasted);
+    const sanitized = sanitizeFn(pasted);
     if (sanitized !== pasted) {
       e.preventDefault();
       const input = e.target;
       const start = input.selectionStart ?? 0;
       const end = input.selectionEnd ?? 0;
       const current = input.value || "";
-      const updated =
-        current.slice(0, start) + sanitized + current.slice(end);
-      handleNameQueryChange(updated);
-    }
-  };
-
-  // Prevent typing of any special characters in travel details inputs (letters, digits, spaces only)
-  const handleTravelInputBeforeInput = (e) => {
-    if (e.data && !isAllowedAlphanumericWithSpaces(e.data)) {
-      e.preventDefault();
-    }
-  };
-
-  // Sanitize text pasted into travel details inputs
-  const handleTravelInputPaste = (e, fieldName) => {
-    const pasted = e.clipboardData?.getData("text") || "";
-    const sanitized = sanitizeAlphanumericWithSpaces(pasted);
-    if (sanitized !== pasted) {
-      e.preventDefault();
-      const input = e.target;
-      const start = input.selectionStart ?? 0;
-      const end = input.selectionEnd ?? 0;
-      const current = input.value || "";
-      const updated =
-        current.slice(0, start) + sanitized + current.slice(end);
+      const updated = sanitizeFn(
+        current.slice(0, start) + sanitized + current.slice(end),
+      );
       input.value = updated;
       setValue(fieldName, updated, {
         shouldValidate: true,
         shouldDirty: true,
       });
+      onAfterSet?.(updated);
       const newCursorPos = start + sanitized.length;
       input.setSelectionRange?.(newCursorPos, newCursorPos);
     }
   };
 
+  // Prevent typing of any special characters in travel details inputs (letters, digits, spaces only)
+  const handleTravelInputBeforeInput = (e) =>
+    handleSanitizedBeforeInput(e, isAllowedAlphanumericWithSpaces);
+
+  // Sanitize text pasted into travel details inputs
+  const handleTravelInputPaste = (e, fieldName) =>
+    handleSanitizedPaste(e, fieldName, sanitizeAlphanumericWithSpaces);
+
   // Sanitize value on change for travel details inputs (strips any special characters)
   const handleTravelInputChange = (e, fieldName) => {
     const raw = e.target.value;
-    const sanitized = sanitizeAlphanumericWithSpaces(raw);
+    const sanitized = applySanitizedFieldValue(
+      fieldName,
+      raw,
+      sanitizeAlphanumericWithSpaces,
+    );
     if (sanitized !== raw) {
       e.target.value = sanitized;
     }
-    setValue(fieldName, sanitized, {
-      shouldValidate: true,
-      shouldDirty: true,
-    });
   };
 
-  // Handle typing in customer full name input
-  const handleNameQueryChange = (val) => {
-    const sanitizedVal = sanitizeCustomerInput(val);
-    const isCleared = !sanitizedVal || !sanitizedVal.trim();
-    const hadSelectedUser = Boolean(
-      selectedCustomer &&
-      (selectedCustomer.name ||
-        selectedCustomer.customer_id ||
-        selectedCustomer.custom_customer_id),
-    );
-
-    setNameQuery(sanitizedVal);
-    setValue("idName", sanitizedVal, {
-      shouldValidate: true,
-      shouldDirty: true,
-    });
-
-    if (isCleared) {
-      if (hadSelectedUser) {
-        onResetAllFields?.();
-        clearFetchedFields(false);
-      } else {
-        setValue("idName", "");
-        setNameQuery("");
-      }
-      return;
-    }
-
-    // If an existing customer was loaded and user modifies the Full Name:
-    const prevName =
-      selectedCustomer?.custom_full_name ||
-      selectedCustomer?.customer_name ||
-      selectedCustomer?.name ||
-      "";
-    if (hadSelectedUser && sanitizedVal !== prevName) {
-      setValue("idName", sanitizedVal, {
-        shouldValidate: true,
-        shouldDirty: true,
-      });
-      setNameQuery(sanitizedVal);
-    }
-
-    setIsNameDropdownOpen(true);
-    setHighlightedIndex(-1);
-
-    if (nameDebounceRef.current) clearTimeout(nameDebounceRef.current);
-    nameDebounceRef.current = setTimeout(() => {
-      searchCustomers(sanitizedVal);
-    }, 250);
-  };
-
-  // Handle typing in phone number input
-  const handlePhoneQueryChange = (val) => {
-    const raw = val;
-    val = raw.replace(/\D/g, "");
+  // Handle typing in the single customer searchbar (searches by name, ID, or phone)
+  const handleSearchQueryChange = (val) => {
     const isCleared = !val || !val.trim();
     const hadSelectedUser = Boolean(
       selectedCustomer &&
@@ -848,13 +712,164 @@ export const GovernmentIdSection = ({
         selectedCustomer.customer_id ||
         selectedCustomer.custom_customer_id),
     );
-    const prevPhone =
-      selectedCustomer?.phone_number ||
-      selectedCustomer?.mobile_no ||
-      selectedCustomer?.phone ||
-      "";
 
-    setPhoneQuery(val);
+    setSearchQuery(val);
+
+    if (isCleared) {
+      if (hadSelectedUser) {
+        onResetAllFields?.();
+        clearFetchedFields(false);
+      } else {
+        setSearchQuery("");
+      }
+      setIsSearchDropdownOpen(true);
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = setTimeout(() => {
+        searchCustomers("");
+      }, 200);
+      return;
+    }
+
+    setIsSearchDropdownOpen(true);
+    setHighlightedIndex(-1);
+
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    searchDebounceRef.current = setTimeout(() => {
+      searchCustomers(val);
+    }, 250);
+  };
+
+  const handleClearSearch = () => {
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    setIsSearchDropdownOpen(false);
+    setHighlightedIndex(-1);
+    if (selectedCustomer) {
+      onResetAllFields?.();
+      clearFetchedFields(false);
+    } else {
+      setSearchQuery("");
+    }
+  };
+
+  const trimmedSearchQuery = searchQuery.trim();
+  const isSearchMatchingSelected = Boolean(
+    selectedCustomer &&
+    trimmedSearchQuery &&
+    trimmedSearchQuery.toLowerCase() ===
+    getCustomerDisplayName(selectedCustomer).trim().toLowerCase(),
+  );
+  const canPopulateFromSearch = Boolean(
+    /\p{L}/u.test(trimmedSearchQuery) ||
+    trimmedSearchQuery.replace(/\D/g, "").length > 0,
+  );
+  const showAddFromSearch = Boolean(
+    trimmedSearchQuery &&
+    !customersLoading &&
+    visibleCustomers.length === 0 &&
+    !isSearchMatchingSelected &&
+    canPopulateFromSearch,
+  );
+
+  // Populate name fields or phone number from the search bar when no customer matches
+  const handleAddFromSearch = () => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
+
+    if (selectedCustomer) {
+      onResetAllFields?.();
+      clearFetchedFields(false);
+    }
+
+    const hasLetters = /\p{L}/u.test(trimmed);
+    const digitsOnly = trimmed.replace(/\D/g, "");
+
+    if (!hasLetters && digitsOnly.length > 0) {
+      handlePhoneChange(digitsOnly);
+    } else {
+      const cleanName = sanitizeLettersWithSpaces(trimmed)
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!cleanName) return;
+      const parts = splitFullNameFallback(cleanName);
+      setValue("firstName", parts.firstName, {
+        shouldValidate: true,
+        shouldDirty: true,
+      });
+      setValue("middleName", parts.middleName, {
+        shouldValidate: true,
+        shouldDirty: true,
+      });
+      setValue("lastName", parts.lastName, {
+        shouldValidate: true,
+        shouldDirty: true,
+      });
+      setValue("secondLastName", parts.secondLastName, {
+        shouldValidate: true,
+        shouldDirty: true,
+      });
+      setValue(
+        "idName",
+        buildFullName(
+          parts.firstName,
+          parts.middleName,
+          parts.lastName,
+          parts.secondLastName,
+        ),
+        { shouldDirty: true },
+      );
+    }
+
+    setSearchQuery("");
+    setIsSearchDropdownOpen(false);
+    setHighlightedIndex(-1);
+  };
+
+  const syncComputedIdName = (fieldName, val) => {
+    const nextFirst = fieldName === "firstName" ? val : getValues("firstName");
+    const nextMiddle = fieldName === "middleName" ? val : getValues("middleName");
+    const nextLast = fieldName === "lastName" ? val : getValues("lastName");
+    const nextSecondLast =
+      fieldName === "secondLastName" ? val : getValues("secondLastName");
+    const nextFullName = buildFullName(
+      nextFirst,
+      nextMiddle,
+      nextLast,
+      nextSecondLast,
+    );
+    setValue("idName", nextFullName, {
+      shouldDirty: true,
+    });
+  };
+
+  // Handle typing in individual name fields (letters and spaces only; no digits or special chars) and auto-compute idName
+  const handleNamePartBeforeInput = (e) =>
+    handleSanitizedBeforeInput(e, isAllowedLettersWithSpaces);
+
+  const handleNamePartChange = (e, fieldName) => {
+    const raw = e.target.value;
+    const sanitized = applySanitizedFieldValue(
+      fieldName,
+      raw,
+      sanitizeLettersWithSpaces,
+      (cleanVal) => syncComputedIdName(fieldName, cleanVal),
+    );
+    if (sanitized !== raw) {
+      e.target.value = sanitized;
+    }
+  };
+
+  const handleNamePartPaste = (e, fieldName) =>
+    handleSanitizedPaste(
+      e,
+      fieldName,
+      sanitizeLettersWithSpaces,
+      (cleanVal) => syncComputedIdName(fieldName, cleanVal),
+    );
+
+  // Populate phone number field cleanly from search/paste actions
+  const handlePhoneChange = (raw) => {
+    const digits = sanitizeDigitsOnly(raw);
+    const val = normalizePhoneInputValue(digits, phoneCountry) || digits;
     setValue("phone_number", val, {
       shouldValidate: true,
       shouldDirty: true,
@@ -863,207 +878,7 @@ export const GovernmentIdSection = ({
       shouldValidate: true,
       shouldDirty: true,
     });
-    console.log(
-      `⌨️ [MoneyExchange Phone Input] Typed Phone Number: "${val}"`,
-    );
-
-    if (isCleared) {
-      if (hadSelectedUser) {
-        clearFetchedFields(false);
-      } else {
-        clearCustomerData();
-        setNameQuery("");
-        setPhoneQuery("");
-        setSelectedCustomer(null);
-        onCustomerChange?.({
-          customerFound: false,
-          customer: null,
-          imageUrl: "",
-        });
-      }
-      return;
-    }
-
-    if (hadSelectedUser && val !== prevPhone) {
-      setValue("phone_number", val, {
-        shouldValidate: true,
-        shouldDirty: true,
-      });
-      setValue("phoneNumber", val, {
-        shouldValidate: true,
-        shouldDirty: true,
-      });
-      setPhoneQuery(val);
-    }
-
-    setIsPhoneDropdownOpen(true);
-    setPhoneHighlightedIndex(-1);
-
-    if (phoneDebounceRef.current) clearTimeout(phoneDebounceRef.current);
-    phoneDebounceRef.current = setTimeout(() => {
-      searchCustomers(val);
-    }, 250);
-  };
-
-  // Visible customers sorted by Customer ID match score
-  const visibleIdCustomers = useMemo(() => {
-    const q = (idQuery || "").trim().toLowerCase();
-    const source = (
-      masterListRef.current.length > 0 ? masterListRef.current : customers
-    ).filter(
-      (c) =>
-        c && (c.customer_group || "").trim().toLowerCase() !== "dealer",
-    );
-
-    if (!q) {
-      return source.slice(0, 20);
-    }
-
-    const getIdScore = (c) => {
-      const id = (
-        c.custom_customer_id ||
-        c.customer_id ||
-        c.name ||
-        ""
-      ).toLowerCase();
-      const name = (
-        c.custom_full_name ||
-        c.customer_name ||
-        ""
-      ).toLowerCase();
-      const phone = (
-        c.phone_number ||
-        c.mobile_no ||
-        c.phone ||
-        ""
-      ).toLowerCase();
-
-      if (id === q) return 100;
-      if (id.startsWith(q)) return 95;
-      if (id.endsWith(q)) return 90;
-      if (id.includes(q)) return 85;
-      if (name === q) return 70;
-      if (name.includes(q)) return 60;
-      if (phone.includes(q)) return 50;
-
-      return 0;
-    };
-
-    const scored = [];
-    const seen = new Set();
-
-    customers.forEach((c) => {
-      if ((c?.customer_group || "").trim().toLowerCase() === "dealer")
-        return;
-      const cId = c?.custom_customer_id || c?.customer_id || c?.name;
-      if (!cId || seen.has(cId)) return;
-      seen.add(cId);
-      let score = getIdScore(c);
-      if (score === 0) {
-        score = 80;
-      }
-      scored.push({ c, score });
-    });
-
-    masterListRef.current.forEach((c) => {
-      if ((c?.customer_group || "").trim().toLowerCase() === "dealer")
-        return;
-      const cId = c?.custom_customer_id || c?.customer_id || c?.name;
-      if (!cId || seen.has(cId)) return;
-      seen.add(cId);
-      const score = getIdScore(c);
-      if (score > 0) scored.push({ c, score });
-    });
-
-    scored.sort((a, b) => b.score - a.score);
-    return scored.map((item) => item.c).slice(0, 20);
-  }, [customers, idQuery]);
-
-  // Handle typing in customer ID search input
-  const handleIdQueryChange = (val) => {
-    const isCleared = !val || !val.trim();
-    const hadSelectedUser = Boolean(
-      selectedCustomer &&
-      (selectedCustomer.name ||
-        selectedCustomer.customer_id ||
-        selectedCustomer.custom_customer_id),
-    );
-    const prevId =
-      selectedCustomer?.custom_customer_id ||
-      selectedCustomer?.customer_id ||
-      selectedCustomer?.name ||
-      "";
-
-    setIdQuery(val);
-    setValue("customer_id", val, {
-      shouldValidate: true,
-      shouldDirty: true,
-    });
-
-    if (isCleared) {
-      if (hadSelectedUser) {
-        onResetAllFields?.();
-        clearFetchedFields(false);
-      } else {
-        clearCustomerData();
-        setNameQuery("");
-        setPhoneQuery("");
-        setIdQuery("");
-        setSelectedCustomer(null);
-        onCustomerChange?.({
-          customerFound: false,
-          customer: null,
-          imageUrl: "",
-        });
-      }
-      return;
-    }
-
-    if (hadSelectedUser && val !== prevId) {
-      onResetAllFields?.();
-      clearFetchedFields(true);
-      setValue("customer_id", val, {
-        shouldValidate: true,
-        shouldDirty: true,
-      });
-      setIdQuery(val);
-    }
-
-    setIsIdDropdownOpen(true);
-    setIdHighlightedIndex(-1);
-
-    if (idDebounceRef.current) clearTimeout(idDebounceRef.current);
-    idDebounceRef.current = setTimeout(() => {
-      searchCustomers(val);
-    }, 250);
-  };
-
-  const handleIdKeyDown = (e) => {
-    if (e.key === "Escape") {
-      setIsIdDropdownOpen(false);
-    } else if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setIsIdDropdownOpen(true);
-      setIdHighlightedIndex((prev) =>
-        prev < visibleIdCustomers.length - 1 ? prev + 1 : 0,
-      );
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setIdHighlightedIndex((prev) =>
-        prev > 0 ? prev - 1 : visibleIdCustomers.length - 1,
-      );
-    } else if (
-      e.key === "Enter" &&
-      isIdDropdownOpen &&
-      idHighlightedIndex >= 0 &&
-      visibleIdCustomers[idHighlightedIndex]
-    ) {
-      e.preventDefault();
-      handleSelectCustomer(visibleIdCustomers[idHighlightedIndex]);
-      setIsIdSearchMode(false);
-      setIsIdDropdownOpen(false);
-      setIdQuery("");
-    }
+    return val;
   };
 
   // When existing customer is selected from dropdown
@@ -1083,11 +898,12 @@ export const GovernmentIdSection = ({
       removeFile();
     }
     setSelectedCustomer(c);
-    const chosenName = sanitizeCustomerInput(
-      c.custom_full_name || c.customer_name || c.name || "",
-    );
     const chosenId = c.custom_customer_id || c.customer_id || c.name || "";
-    const chosenPhone = c.mobile_no || c.phone_number || c.phone || "";
+    const fallbackParts = resolveCustomerNameParts(c);
+    const chosenName = fallbackParts.fullName;
+    const chosenPhoneRaw = c.mobile_no || c.phone_number || c.phone || "";
+    const chosenPhone =
+      normalizePhoneInputValue(chosenPhoneRaw, phoneCountry) || chosenPhoneRaw;
     const custGovDoc = c.custom_government_document || "";
     const rawImg = c.image || c.custom_image || "";
     const chosenImg = rawImg && rawImg !== custGovDoc ? rawImg : "";
@@ -1099,9 +915,7 @@ export const GovernmentIdSection = ({
       c.id_number ||
       "";
 
-    setNameQuery(chosenName);
-    setPhoneQuery(chosenPhone);
-    setIdQuery("");
+    setSearchQuery(chosenName || chosenId);
     setValue("customer_id", chosenId, {
       shouldValidate: true,
       shouldDirty: true,
@@ -1154,23 +968,22 @@ export const GovernmentIdSection = ({
       shouldValidate: true,
       shouldDirty: true,
     });
-    setValue("firstName", c.custom_first_name || "", {
+    setValue("firstName", fallbackParts.firstName, {
       shouldValidate: true,
       shouldDirty: true,
     });
-    setValue("middleName", c.custom_middle_name || "", {
+    setValue("middleName", fallbackParts.middleName, {
       shouldValidate: true,
       shouldDirty: true,
     });
-    setValue("lastName", c.custom_last_name || "", {
+    setValue("lastName", fallbackParts.lastName, {
       shouldValidate: true,
       shouldDirty: true,
     });
-    setValue(
-      "secondLastName",
-      c.custom_second_last_name_family_name || "",
-      { shouldValidate: true, shouldDirty: true },
-    );
+    setValue("secondLastName", fallbackParts.secondLastName, {
+      shouldValidate: true,
+      shouldDirty: true,
+    });
     setValue("email", c.email_id || c.receiver_mailid || "", {
       shouldValidate: true,
       shouldDirty: true,
@@ -1179,10 +992,7 @@ export const GovernmentIdSection = ({
       shouldValidate: true,
       shouldDirty: true,
     });
-    setIsNameDropdownOpen(false);
-    setIsPhoneDropdownOpen(false);
-    setIsIdDropdownOpen(false);
-    setIsIdSearchMode(false);
+    setIsSearchDropdownOpen(false);
 
     onCustomerChange?.({
       customerFound: true,
@@ -1194,14 +1004,7 @@ export const GovernmentIdSection = ({
       const fullCustomer = await fetchAndFillCustomer(c.name);
       if (fullCustomer) {
         const fullName =
-          fullCustomer.custom_full_name ||
-          fullCustomer.customer_name ||
-          chosenName;
-        const fullPhone =
-          fullCustomer.mobile_no ||
-          fullCustomer.phone_number ||
-          fullCustomer.phone ||
-          chosenPhone;
+          getCustomerDisplayName(fullCustomer) || chosenName;
         const fullGovDoc =
           fullCustomer.custom_government_document || custGovDoc;
         const fullRawImg =
@@ -1211,8 +1014,7 @@ export const GovernmentIdSection = ({
         const resolvedImg =
           fullRawImg && fullRawImg !== fullGovDoc ? fullRawImg : "";
         setSelectedCustomer(fullCustomer);
-        setNameQuery(fullName);
-        setPhoneQuery(fullPhone);
+        setSearchQuery(fullName);
         onCustomerChange?.({
           customerFound: true,
           customer: fullCustomer,
@@ -1236,12 +1038,12 @@ export const GovernmentIdSection = ({
     });
   }, [prefillCustomerId]);
 
-  const handleNameKeyDown = (e) => {
+  const handleSearchKeyDown = (e) => {
     if (e.key === "Escape") {
-      setIsNameDropdownOpen(false);
+      setIsSearchDropdownOpen(false);
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
-      setIsNameDropdownOpen(true);
+      setIsSearchDropdownOpen(true);
       setHighlightedIndex((prev) =>
         prev < visibleCustomers.length - 1 ? prev + 1 : 0,
       );
@@ -1252,37 +1054,12 @@ export const GovernmentIdSection = ({
       );
     } else if (
       e.key === "Enter" &&
-      isNameDropdownOpen &&
+      isSearchDropdownOpen &&
       highlightedIndex >= 0 &&
       visibleCustomers[highlightedIndex]
     ) {
       e.preventDefault();
       handleSelectCustomer(visibleCustomers[highlightedIndex]);
-    }
-  };
-
-  const handlePhoneKeyDown = (e) => {
-    if (e.key === "Escape") {
-      setIsPhoneDropdownOpen(false);
-    } else if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setIsPhoneDropdownOpen(true);
-      setPhoneHighlightedIndex((prev) =>
-        prev < visiblePhoneCustomers.length - 1 ? prev + 1 : 0,
-      );
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setPhoneHighlightedIndex((prev) =>
-        prev > 0 ? prev - 1 : visiblePhoneCustomers.length - 1,
-      );
-    } else if (
-      e.key === "Enter" &&
-      isPhoneDropdownOpen &&
-      phoneHighlightedIndex >= 0 &&
-      visiblePhoneCustomers[phoneHighlightedIndex]
-    ) {
-      e.preventDefault();
-      handleSelectCustomer(visiblePhoneCustomers[phoneHighlightedIndex]);
     }
   };
 
@@ -1383,7 +1160,7 @@ export const GovernmentIdSection = ({
           "flex flex-col gap-5 border-l-2 border-line pl-4 sm:pl-6"
         }
       >
-        {/* Hidden input to keep customer_id registered with react-hook-form */}
+        {/* Hidden inputs to keep customer_id and computed idName registered with react-hook-form */}
         <input
           type="hidden"
           {...register("customer_id", {
@@ -1391,69 +1168,87 @@ export const GovernmentIdSection = ({
           })}
           value={customerId || ""}
         />
+        <input type="hidden" {...register("idName")} />
 
         <div className="flex items-center gap-2.5">
           <div className="w-7 h-7 rounded-lg bg-surface-alt border border-line flex items-center justify-center text-ink shrink-0">
             <ShieldCheck size={15} strokeWidth={2} />
           </div>
           <p className="text-caption text-muted">
-            Search customer by ID, name, or phone number to
-            auto-populate
+            Search existing customer by name, ID, or phone number, or enter details below for a new customer
           </p>
         </div>
 
-        {/* Row 1: Full Name */}
+        {/* Row 1: Single Unified Customer Searchbar */}
         <div className="grid grid-cols-1 gap-5">
-          {/* Full Name Field (Search & Auto-fill) */}
           <div
-            id="field-idName"
+            id="field-customer-search"
             className="relative"
-            ref={nameContainerRef}
+            ref={searchContainerRef}
           >
-            <FieldLabel required icon={FileText}>
-              Full Name (Exact name on the ID)
+            <FieldLabel icon={Search}>
+              Search Customer
             </FieldLabel>
-            <div className="relative mt-1">
-              <input
-                type="text"
-                name="search_customer_name_field"
-                placeholder="Type customer name, or search by ID, phone, govt ID..."
-                autoComplete="one-time-code"
-                data-lpignore="true"
-                data-1p-ignore="true"
-                data-form-type="other"
-                role="combobox"
-                aria-autocomplete="list"
-                value={
-                  nameQuery !== "" ? nameQuery : idName || ""
-                }
-                onFocus={() => {
-                  setIsNameDropdownOpen(true);
-                  if (customers.length === 0) {
-                    searchCustomers("");
-                  }
-                }}
-                onBeforeInput={handleNameBeforeInput}
-                onPaste={handleNamePaste}
-                onChange={(e) => {
-                  handleNameQueryChange(e.target.value);
-                }}
-                onKeyDown={handleNameKeyDown}
-                className={`${fieldCls(errors.idName)} pr-10`}
-              />
-              <div className="absolute right-3 top-1/2 -translate-y-1/2 text-muted">
-                {customersLoading ? (
-                  <RefreshCw
-                    size={14}
-                    className="animate-spin text-brand-600"
-                  />
-                ) : (
-                  <Search size={14} />
-                )}
+            <div className="flex items-stretch gap-2 mt-1">
+              <div className="relative flex-1 min-w-0">
+                <input
+                  type="text"
+                  name="search_customer_unified_field"
+                  placeholder="Search customer by name, ID, or phone number..."
+                  autoComplete="one-time-code"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
+                  data-form-type="other"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  value={searchQuery}
+                  onFocus={() => {
+                    setIsSearchDropdownOpen(true);
+                    if (customers.length === 0) {
+                      searchCustomers(searchQuery || "");
+                    }
+                  }}
+                  onChange={(e) => {
+                    handleSearchQueryChange(e.target.value);
+                  }}
+                  onKeyDown={handleSearchKeyDown}
+                  className={`${fieldCls(false)} pr-16`}
+                />
+                <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5 text-muted">
+                  {(searchQuery || selectedCustomer) && (
+                    <button
+                      type="button"
+                      onClick={handleClearSearch}
+                      title="Clear search and reset customer"
+                      className="p-1 rounded-md hover:bg-chip text-muted hover:text-ink transition-colors cursor-pointer"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                  {customersLoading ? (
+                    <RefreshCw
+                      size={14}
+                      className="animate-spin text-brand-600"
+                    />
+                  ) : (
+                    <Search size={14} />
+                  )}
+                </div>
               </div>
+              {!!searchQuery && (
+                <button
+                  type="button"
+                  onClick={handleAddFromSearch}
+                  className="inline-flex items-center gap-1.5 px-4 rounded-input bg-brand-600 hover:bg-brand-700 text-white text-label font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 shadow-xs"
+                  title="Populate new customer fields with entered search value"
+                >
+                  <UserPlus size={15} />
+                  <span>Add</span>
+                </button>
+              )}
             </div>
 
-            {isNameDropdownOpen && (
+            {isSearchDropdownOpen && (
               <div className="absolute left-0 top-full mt-1.5 w-full min-w-[320px] bg-surface border border-line rounded-xl shadow-xl z-50 overflow-hidden animate-in fade-in duration-100">
                 <div className="px-3.5 py-2 bg-surface-alt border-b border-line flex items-center justify-between text-caption text-muted font-medium">
                   <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-muted">
@@ -1497,16 +1292,12 @@ export const GovernmentIdSection = ({
                         No matching customer
                       </p>
                       <p className="text-caption text-muted mt-0.5">
-                        Enter details to register as new
-                        customer
+                        Enter name and details below to register as a new customer
                       </p>
                     </div>
                   ) : (
                     visibleCustomers.map((c, idx) => {
-                      const name =
-                        c.custom_full_name ||
-                        c.customer_name ||
-                        c.name;
+                      const name = getCustomerDisplayName(c);
                       const cId =
                         c.custom_customer_id ||
                         c.customer_id ||
@@ -1522,6 +1313,8 @@ export const GovernmentIdSection = ({
                         c.phone_number ||
                         c.mobile_no ||
                         c.phone ||
+                        c.contact_mobile_no ||
+                        c.contact_phone ||
                         "";
                       const isHighlighted =
                         highlightedIndex === idx;
@@ -1582,7 +1375,6 @@ export const GovernmentIdSection = ({
                 </div>
               </div>
             )}
-            <ErrorMsg message={errors.idName?.message} />
           </div>
         </div>
 
@@ -1612,8 +1404,7 @@ export const GovernmentIdSection = ({
               <span>
                 Existing customer loaded:{" "}
                 <strong>
-                  {selectedCustomer.custom_full_name ||
-                    selectedCustomer.customer_name}
+                  {getCustomerDisplayName(selectedCustomer)}
                 </strong>{" "}
                 (ID:{" "}
                 {selectedCustomer.custom_customer_id ||
@@ -1621,206 +1412,112 @@ export const GovernmentIdSection = ({
                 )
               </span>
             </div>
-            {getIdExpiryStatus(
-              selectedCustomer.custom_id_expiry_date ||
-              selectedCustomer.id_expiry_date,
-            ).isExpired && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-caption font-semibold bg-red-600 text-white animate-pulse">
-                  ⚠️ Expired ID
-                </span>
-              )}
+            <div className="flex items-center gap-2">
+              {getIdExpiryStatus(
+                selectedCustomer.custom_id_expiry_date ||
+                selectedCustomer.id_expiry_date,
+              ).isExpired && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-caption font-semibold bg-red-600 text-white animate-pulse">
+                    ⚠️ Expired ID
+                  </span>
+                )}
+              <button
+                type="button"
+                onClick={handleClearSearch}
+                className="text-caption font-semibold underline underline-offset-2 hover:opacity-80 cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
           </div>
         )}
 
-        {/* Row 2: Phone Number & Date of Birth (2 columns) */}
+        {/* Row 2: Individual Name Fields (replacing Full Name) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-          {/* Phone Number Field (Optional, with search & auto-fill) */}
-          <div
-            id="field-phone_number"
-            className="relative"
-            ref={phoneContainerRef}
-          >
+          {NAME_PART_FIELDS.map(({ name, label, placeholder, required, rules }) => (
+            <div key={name} id={`field-${name}`}>
+              <FieldLabel required={required} icon={User}>
+                {label}
+              </FieldLabel>
+              <input
+                type="text"
+                placeholder={placeholder}
+                {...register(name, rules)}
+                onBeforeInput={handleNamePartBeforeInput}
+                onPaste={(e) => handleNamePartPaste(e, name)}
+                onChange={(e) => handleNamePartChange(e, name)}
+                className={`${fieldCls(errors[name])} mt-1`}
+              />
+              <ErrorMsg message={errors[name]?.message} />
+            </div>
+          ))}
+        </div>
+
+        {(computedFullName || idName) && (
+          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-surface-alt border border-line text-caption text-muted">
+            <FileText size={13} className="text-brand-600 shrink-0" />
+            <span>
+              Full Name (auto-computed):{" "}
+              <strong className="text-ink font-semibold">
+                {computedFullName || idName}
+              </strong>
+            </span>
+          </div>
+        )}
+
+        {/* Row 3: Phone Number & Date of Birth (2 columns) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          {/* Phone Number Field (Optional, no search dropdown) */}
+          <div id="field-phone_number">
             <FieldLabel icon={Phone}>
               Phone Number (Optional)
             </FieldLabel>
-            <div className="relative mt-1">
-              <input
-                type="text"
-                inputMode="numeric"
-                pattern="[0-9]*"
-                placeholder="Enter customer phone number, or search..."
-                autoComplete="off"
-                value={
-                  phoneQuery !== ""
-                    ? phoneQuery
-                    : watch("phone_number") || ""
-                }
-                onFocus={() => {
-                  setIsPhoneDropdownOpen(true);
-                  if (customers.length === 0) {
-                    searchCustomers("");
-                  }
+            <div className="mt-1">
+              <Controller
+                name="phone_number"
+                control={control}
+                rules={{
+                  validate: (val) => {
+                    if (!val || !String(val).trim()) return true;
+                    const res = validatePhoneNumber(val, {
+                      country: phoneCountry,
+                    });
+                    return (
+                      res.isValid ||
+                      res.error ||
+                      "Please enter a valid phone number."
+                    );
+                  },
                 }}
-                onChange={(e) => {
-                  handlePhoneQueryChange(e.target.value);
-                }}
-                onKeyDown={handlePhoneKeyDown}
-                className={`${fieldCls(false)} pr-10`}
-              />
-              <div className="absolute right-3 top-1/2 -translate-y-1/2 text-muted">
-                {customersLoading ? (
-                  <RefreshCw
-                    size={14}
-                    className="animate-spin text-brand-600"
+                render={({ field, fieldState }) => (
+                  <PhoneNumberInput
+                    id="input-phone_number"
+                    name={field.name}
+                    ref={field.ref}
+                    value={field.value || ""}
+                    defaultCountry="FJ"
+                    international={false}
+                    placeholder="Enter customer phone number"
+                    autoComplete="off"
+                    error={fieldState.error?.message || ""}
+                    onCountryChange={(nextCountry) => {
+                      if (nextCountry) {
+                        setPhoneCountry(nextCountry);
+                        onPhoneCountryChange?.(nextCountry);
+                      }
+                    }}
+                    onChange={(nextValue) => {
+                      field.onChange(nextValue);
+                      setValue("phoneNumber", nextValue, {
+                        shouldValidate: false,
+                        shouldDirty: true,
+                      });
+                    }}
+                    onBlur={field.onBlur}
                   />
-                ) : (
-                  <Phone size={14} />
                 )}
-              </div>
+              />
             </div>
-
-            {isPhoneDropdownOpen && (
-              <div className="absolute left-0 top-full mt-1.5 w-full min-w-[320px] bg-surface border border-line rounded-xl shadow-xl z-50 overflow-hidden animate-in fade-in duration-100">
-                <div className="px-3.5 py-2 bg-surface-alt border-b border-line flex items-center justify-between text-caption text-muted font-medium">
-                  <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-muted">
-                    <Phone
-                      size={12}
-                      className="text-brand-600"
-                    />
-                    Matching Customers by Phone (
-                    {visiblePhoneCustomers.length})
-                  </span>
-                  {customersLoading ? (
-                    <span className="flex items-center gap-1 text-muted text-overline">
-                      <RefreshCw
-                        size={10}
-                        className="animate-spin"
-                      />{" "}
-                      Searching…
-                    </span>
-                  ) : (
-                    <span className="text-overline text-muted">
-                      Select to auto-fill details
-                    </span>
-                  )}
-                </div>
-
-                <div className="max-h-64 overflow-y-auto divide-y divide-line">
-                  {customersLoading &&
-                    visiblePhoneCustomers.length === 0 ? (
-                    <div className="px-4 py-5 text-center text-xs text-muted flex items-center justify-center gap-2">
-                      <RefreshCw
-                        size={13}
-                        className="animate-spin text-muted"
-                      />
-                      <span>
-                        Searching customer records…
-                      </span>
-                    </div>
-                  ) : visiblePhoneCustomers.length === 0 ? (
-                    <div className="px-4 py-4 text-center text-xs text-muted">
-                      <p className="font-semibold text-ink">
-                        No matching customer
-                      </p>
-                      <p className="text-caption text-muted mt-0.5">
-                        Phone number will be saved for
-                        this customer
-                      </p>
-                    </div>
-                  ) : (
-                    visiblePhoneCustomers.map((c, idx) => {
-                      const name =
-                        c.custom_full_name ||
-                        c.customer_name ||
-                        c.name;
-                      const cId =
-                        c.custom_customer_id ||
-                        c.customer_id ||
-                        c.name;
-                      const idNum =
-                        c.id_number ||
-                        c.custom_passport_number ||
-                        c.custom_drivers_licence_number ||
-                        c.custom_voter_id_number ||
-                        c.custom_tin_number ||
-                        "";
-                      const phoneNum =
-                        c.phone_number ||
-                        c.mobile_no ||
-                        c.phone ||
-                        c.custom_contact_number ||
-                        c.contact_number ||
-                        "";
-                      const isHighlighted =
-                        phoneHighlightedIndex === idx;
-                      return (
-                        <div
-                          key={c.name}
-                          onMouseDown={(e) => {
-                            e.preventDefault();
-                            handleSelectCustomer(c);
-                          }}
-                          onMouseEnter={() =>
-                            setPhoneHighlightedIndex(
-                              idx,
-                            )
-                          }
-                          className={`px-3.5 py-2.5 cursor-pointer transition-colors flex items-center justify-between ${isHighlighted
-                            ? "bg-danger-bg text-brand-600"
-                            : "hover:bg-chip text-ink"
-                            }`}
-                        >
-                          <div className="truncate pr-2">
-                            <div
-                              className={`text-xs ${isHighlighted
-                                ? "font-bold text-brand-600"
-                                : "font-medium text-ink"
-                                } truncate flex items-center gap-2`}
-                            >
-                              <span>{name}</span>
-                              <span className="font-mono text-overline font-semibold px-1.5 py-0.2 bg-chip rounded text-muted">
-                                {cId}
-                              </span>
-                            </div>
-                            <div className="text-caption text-muted font-mono truncate mt-0.5">
-                              {phoneNum ? (
-                                <strong className="text-ink">
-                                  📞{" "}
-                                  {phoneNum}
-                                </strong>
-                              ) : (
-                                <span className="italic text-muted">
-                                  No phone
-                                  attached
-                                </span>
-                              )}
-                              {c.custom_date_of_birth
-                                ? ` • DOB: ${c.custom_date_of_birth}`
-                                : ""}
-                              {idNum
-                                ? ` • ID: ${idNum}`
-                                : ""}
-                            </div>
-                          </div>
-                          <div className="shrink-0 flex items-center gap-1 text-caption font-semibold text-gray-400">
-                            <span
-                              className={
-                                isHighlighted
-                                  ? "text-[#E00000]"
-                                  : "text-gray-400"
-                              }
-                            >
-                              Select &rarr;
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            )}
-            <ErrorMsg message={errors.phone_number?.message} />
           </div>
 
           {/* Date of Birth Field */}
@@ -2337,19 +2034,7 @@ export const GovernmentIdSection = ({
               />
               <ErrorMsg message={errors.airwaysName?.message} />
             </div>
-            <div id="field-pnrNumber">
-              <FieldLabel icon={QrCode}>PNR Number</FieldLabel>
-              <input
-                type="text"
-                placeholder="PNR Number"
-                {...register("pnrNumber")}
-                onBeforeInput={handleTravelInputBeforeInput}
-                onPaste={(e) => handleTravelInputPaste(e, "pnrNumber")}
-                onChange={(e) => handleTravelInputChange(e, "pnrNumber")}
-                className={`${fieldCls(errors.pnrNumber)} mt-1`}
-              />
-              <ErrorMsg message={errors.pnrNumber?.message} />
-            </div>
+
 
             {/* Ticket Copy Upload Field */}
             {!useDocumentTable && (

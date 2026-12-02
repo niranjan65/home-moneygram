@@ -156,12 +156,13 @@ export function extractMoneyTransferPrefill(lastTx) {
   if (lastTx.destination_country) updates.destination_country = lastTx.destination_country;
   if (lastTx.sender_name) updates.sender_name = lastTx.sender_name;
   if (lastTx.sent_country) updates.sent_country = lastTx.sent_country;
-  if (lastTx.foreign_currency !== undefined && lastTx.foreign_currency !== null) {
-    updates.foreign_currency = lastTx.foreign_currency;
-  }
-  if (lastTx.foreign_amount !== undefined && lastTx.foreign_amount !== null) {
+  if (
+    lastTx.foreign_amount !== undefined &&
+    lastTx.foreign_amount !== null &&
+    lastTx.foreign_amount !== "" &&
+    !isNaN(Number(lastTx.foreign_amount))
+  ) {
     updates.foreign_amount = lastTx.foreign_amount;
-    if (updates.foreign_currency === undefined) updates.foreign_currency = lastTx.foreign_amount;
   }
   if (lastTx.exchange_rate !== undefined && lastTx.exchange_rate !== null) {
     updates.exchange_rate = lastTx.exchange_rate;

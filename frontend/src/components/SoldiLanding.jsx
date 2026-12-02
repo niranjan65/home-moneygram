@@ -1,4 +1,20 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useUser } from "../context/UserContext";
+import { useSettings } from "../context/SettingsContext";
+import { sessionFetch as fetch } from "../api/sessionClient.js";
+
+const formatFjd = (amount) => {
+  const num = Number(amount || 0);
+  return `FJD ${num.toLocaleString("en-FJ", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+};
+
+const AVATAR_COLORS = [
+  "bg-red-500",
+  "bg-amber-500",
+  "bg-emerald-500",
+  "bg-blue-500",
+  "bg-purple-500",
+];
 import { ArrowRight, ArrowDownLeft, ShieldCheck, Globe, Zap, CheckCircle2, Lock, ArrowUpRight } from "lucide-react";
 import { Link } from "react-router-dom";
 import feature1 from "../assets/feature1.png";
@@ -13,14 +29,21 @@ import Navbar from "./layout/Navbar";
 import SoldiExchangeForm from "./SoldiExchangeForm";
 import SoldiRatesSection from "./SoldiRatesSection";
 
-const PhoneMockup = () => {
-  const contacts = [
-    { name: "LUCY", color: "bg-red-500", initial: "L" },
-    { name: "STACY", color: "bg-amber-500", initial: "S" },
-    { name: "LUNA", color: "bg-emerald-500", initial: "L" },
-    { name: "JANE", color: "bg-blue-500", initial: "J" },
-    { name: "JOHN", color: "bg-purple-500", initial: "J" },
-  ];
+const PhoneMockup = ({ summary, loading, branchName }) => {
+  const contacts = summary?.recent_receivers || [];
+  const latest = summary?.latest_transaction || null;
+  const activeBranch = summary?.branch_warehouse || branchName || "Select Branch";
+  const vaultLabel = summary?.vault_warehouse || activeBranch;
+  const balanceText = loading
+    ? "Loading..."
+    : summary?.has_branch
+      ? formatFjd(summary.vault_fjd_balance)
+      : "FJD —";
+  const usdRateText = summary?.usd_rate
+    ? `1 FJD = ${Number(summary.usd_rate).toFixed(4)} USD`
+    : loading
+      ? "Loading rate..."
+      : "Rate unavailable";
 
   return (
     <div className="relative flex items-center justify-center">
@@ -32,7 +55,7 @@ const PhoneMockup = () => {
         <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
         <div>
           <p className="text-overline font-semibold text-gray-400 uppercase tracking-wider">Live Rate</p>
-          <p className="text-caption font-bold text-gray-900 dark:text-white tnum">1 FJD = 0.4430 USD</p>
+          <p className="text-caption font-bold text-gray-900 dark:text-white tnum">{usdRateText}</p>
         </div>
       </div>
 
@@ -60,15 +83,15 @@ const PhoneMockup = () => {
 
         {/* Screen Content */}
         <div className="bg-gray-50 dark:bg-[#181B24] h-full rounded-[2.5rem] pt-7 pb-4 px-3 flex flex-col justify-between overflow-hidden">
-          
+
           {/* Header */}
           <div>
             <div className="flex items-center justify-between px-1 pt-1 pb-2">
-              <div>
+              <div className="min-w-0 pr-2">
                 <p className="text-overline font-semibold text-gray-400">MH Money Express</p>
-                <p className="text-caption font-bold text-gray-900 dark:text-white">Suva Terminal POS</p>
+                <p className="text-caption font-bold text-gray-900 dark:text-white truncate">{activeBranch}</p>
               </div>
-              <div className="w-6 h-6 rounded-full bg-red-100 text-[#E00000] flex items-center justify-center text-overline font-bold">
+              <div className="w-6 h-6 rounded-full bg-red-100 text-[#E00000] flex items-center justify-center text-overline font-bold shrink-0">
                 FJ
               </div>
             </div>
@@ -78,11 +101,13 @@ const PhoneMockup = () => {
               <div className="absolute top-0 right-0 w-24 h-24 bg-white/10 rounded-full -mr-8 -mt-8 pointer-events-none" />
               <div className="flex justify-between items-center text-overline font-semibold opacity-90 mb-1">
                 <span>ACTIVE VAULT BALANCE</span>
-                <span className="bg-white/20 px-2 py-0.5 rounded-full text-overline">Verified</span>
+                <span className="bg-white/20 px-2 py-0.5 rounded-full text-overline">
+                  {summary?.counter_status || "Live"}
+                </span>
               </div>
-              <p className="text-display font-bold tracking-tight tnum">$ 320,299.00</p>
-              <p className="text-caption opacity-80 mb-3 font-normal">Branch Vault #01 · FJD Cash</p>
-              
+              <p className="text-display font-bold tracking-tight tnum">{balanceText}</p>
+              <p className="text-caption opacity-80 mb-3 font-normal truncate">{vaultLabel} · FJD Cash</p>
+
               <div className="flex items-center gap-2 pt-1 border-t border-white/20">
                 <Link
                   to="/money-transfer"
@@ -99,34 +124,54 @@ const PhoneMockup = () => {
               </div>
             </div>
 
-            {/* Quick Contacts */}
+            {/* Quick Contacts / Recent Branch Receivers */}
             <div className="mt-3.5">
-              <p className="text-overline font-semibold text-gray-400 dark:text-[#9CA3AF] mb-2 px-1">Frequent Receivers</p>
-              <div className="flex justify-between px-1">
-                {contacts.map((c) => (
-                  <div key={c.name} className="flex flex-col items-center gap-1">
-                    <div className={`w-8 h-8 rounded-full ${c.color} flex items-center justify-center text-white text-caption font-bold shadow-xs`}>
-                      {c.initial}
+              <p className="text-overline font-semibold text-gray-400 dark:text-[#9CA3AF] mb-2 px-1">Recent Customers</p>
+              {contacts.length > 0 ? (
+                <div className="flex justify-between gap-1 px-1">
+                  {contacts.slice(0, 5).map((c, idx) => (
+                    <div key={`${c.name}-${idx}`} className="flex flex-col items-center gap-1 min-w-0 flex-1">
+                      <div className={`w-8 h-8 rounded-full ${AVATAR_COLORS[idx % AVATAR_COLORS.length]} flex items-center justify-center text-white text-caption font-bold shadow-xs`}>
+                        {c.initial || "C"}
+                      </div>
+                      <span className="text-overline font-semibold text-gray-500 dark:text-[#D1D5DB] truncate w-full text-center">
+                        {String(c.name || "").split(" ")[0]}
+                      </span>
                     </div>
-                    <span className="text-overline font-semibold text-gray-500 dark:text-[#D1D5DB]">{c.name}</span>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-overline text-gray-400 dark:text-[#9CA3AF] px-1">
+                  {loading ? "Loading recent customers..." : "No recent branch transactions yet"}
+                </p>
+              )}
             </div>
 
-            {/* MoneyGram Active Remittance Pill */}
+            {/* Latest Branch Transaction Pill */}
             <div className="mt-3 bg-white dark:bg-[#202430] rounded-xl p-2.5 shadow-sm border border-gray-100 dark:border-line">
-              <div className="flex items-center justify-between mb-1">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span className="text-caption font-semibold text-gray-800 dark:text-[#F3F4F6]">MoneyGram Inward</span>
+              {latest ? (
+                <>
+                  <div className="flex items-center justify-between mb-1">
+                    <div className="flex items-center gap-1.5 min-w-0 pr-2">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                      <span className="text-caption font-semibold text-gray-800 dark:text-[#F3F4F6] truncate">
+                        {latest.type} · {latest.direction}
+                      </span>
+                    </div>
+                    <span className="text-overline font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
+                      {latest.status}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center text-caption gap-2">
+                    <span className="text-gray-500 dark:text-[#9CA3AF] font-normal truncate">Ref: {latest.name}</span>
+                    <span className="font-bold text-gray-900 dark:text-white tnum shrink-0">{formatFjd(latest.amount_fjd)}</span>
+                  </div>
+                </>
+              ) : (
+                <div className="flex items-center justify-between text-caption text-gray-500 dark:text-[#9CA3AF]">
+                  <span>{loading ? "Loading latest activity..." : "No branch transactions yet"}</span>
                 </div>
-                <span className="text-overline font-semibold text-emerald-600 dark:text-emerald-400">Paid Out</span>
-              </div>
-              <div className="flex justify-between items-center text-caption">
-                <span className="text-gray-500 dark:text-[#9CA3AF] font-normal">Ref: MG-84920</span>
-                <span className="font-bold text-gray-900 dark:text-white tnum">$ 1,250.00 FJD</span>
-              </div>
+              )}
             </div>
           </div>
 
@@ -172,44 +217,42 @@ const features = [
 
 export default function SoldiLanding() {
   const [hoveredCard, setHoveredCard] = useState(null);
-  const services = [
-    {
-      title: "Buy forex",
-      eyebrow: "Customer needs foreign currency",
-      description: "Collect FJD and give the customer the selected foreign currency.",
-      to: "/exchange?type=BUY&new=1",
-      action: "Start buying",
-      Icon: ArrowUpRight,
-      tone: "from-[#E00000] to-[#A80000]",
-    },
-    {
-      title: "Sell forex",
-      eyebrow: "Customer brings foreign currency",
-      description: "Receive foreign currency and pay the customer in FJD.",
-      to: "/exchange?type=SELL&new=1",
-      action: "Start selling",
-      Icon: ArrowDownLeft,
-      tone: "from-[#174A7E] to-[#0F3157]",
-    },
-    {
-      title: "Send money",
-      eyebrow: "Outbound MoneyGram transfer",
-      description: "Create a transfer for a customer sending money overseas.",
-      to: "/money-transfer?type=Send",
-      action: "Start sending",
-      Icon: ArrowUpRight,
-      tone: "from-[#0B7669] to-[#07544C]",
-    },
-    {
-      title: "Receive money",
-      eyebrow: "Inbound MoneyGram payout",
-      description: "Pay out a customer’s incoming MoneyGram transfer securely.",
-      to: "/money-transfer?type=Receive",
-      action: "Start receiving",
-      Icon: ArrowDownLeft,
-      tone: "from-[#8B5A11] to-[#654008]",
-    },
-  ];
+  const { user } = useUser();
+  const { selectedWarehouse } = useSettings();
+  const [summaryState, setSummaryState] = useState({ branch: "", data: null, loading: false });
+
+  const activeBranch = selectedWarehouse?.warehouse || user?.warehouse || "";
+  const branchSummary = user?.sessionActive && summaryState.branch === activeBranch ? summaryState.data : null;
+  const summaryLoading = Boolean(user?.sessionActive && summaryState.loading && summaryState.branch === activeBranch);
+
+  useEffect(() => {
+    if (!user?.sessionActive) {
+      return;
+    }
+
+    let cancelled = false;
+    const params = activeBranch ? `?warehouse=${encodeURIComponent(activeBranch)}` : "";
+    fetch(`/api/method/moneygram.moneygram.api.get_transactions.get_home_branch_summary${params}`, {
+      method: "GET",
+      credentials: "include",
+    })
+      .then((res) => res.json())
+      .then((json) => {
+        if (!cancelled && json?.message) {
+          setSummaryState({ branch: activeBranch, data: json.message, loading: false });
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.warn("[HomeSummary] Unable to load branch summary:", err);
+          setSummaryState({ branch: activeBranch, data: null, loading: false });
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.sessionActive, activeBranch]);
 
   return (
     <div className="min-h-screen font-sans overflow-hidden bg-[url('../assets/redbg.png')] dark:bg-[url('../assets/redbg-dark.png')] bg-cover bg-fixed">
@@ -286,16 +329,32 @@ export default function SoldiLanding() {
 
             {/* Quick Stats Grid Row */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 border-t border-gray-200/80 dark:border-white/15 mt-2">
-              <StatItem value="10M+" label="Global Users" subtext="Across MoneyGram" />
-              <StatItem value="15+" label="Currencies" subtext="Live In Vault" />
-              <StatItem value="$8B+" label="Volume Managed" subtext="Secure Transfers" />
-              <StatItem value="100%" label="RBF Compliant" subtext="Licensed Dealer" />
+              <StatItem
+                value={summaryLoading ? "…" : String(branchSummary?.today_count ?? 0)}
+                label="Today's Txns"
+                subtext={branchSummary?.branch_warehouse || activeBranch || "Active Branch"}
+              />
+              <StatItem
+                value={summaryLoading ? "…" : String(branchSummary?.active_currencies_count ?? "—")}
+                label="Currencies"
+                subtext="Live Master Rates"
+              />
+              <StatItem
+                value={summaryLoading ? "…" : (branchSummary?.has_branch ? formatFjd(branchSummary.today_volume_fjd) : "FJD —")}
+                label="Today's Volume"
+                subtext="Branch Turnover"
+              />
+              <StatItem
+                value={summaryLoading ? "…" : (branchSummary?.counter_status || "—")}
+                label="Cash Counter"
+                subtext="Branch Register"
+              />
             </div>
           </div>
 
           {/* Right Column: Interactive Phone Mockup & Visual (Swapped from center/left!) */}
           <div className="lg:col-span-5 flex justify-center items-center">
-            <PhoneMockup />
+            <PhoneMockup summary={branchSummary} loading={summaryLoading} branchName={activeBranch} />
           </div>
 
         </div>

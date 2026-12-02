@@ -12,6 +12,7 @@ import { DealerPersonalInfoSection } from './sections/DealerPersonalInfoSection'
 import { DealerExchangeSection } from './sections/DealerExchangeSection';
 import { DenominationSection } from './sections/DenominationSection';
 import DocumentUploadTable from '../../../components/DocumentUploadTable';
+import { buildFullName } from '../../../utils/customerName';
 
 export const DealerForm = ({
   initialData,
@@ -28,8 +29,11 @@ export const DealerForm = ({
       firstName: initialData?.firstName || '',
       middleName: initialData?.middleName || '',
       lastName: initialData?.lastName || '',
+      secondLastName: initialData?.secondLastName || '',
       fullName: initialData?.fullName || '',
+      phone_number: initialData?.phone_number || initialData?.phoneNumber || '',
       dateOfBirth: initialData?.dateOfBirth || '',
+      oet_code: initialData?.oet_code || '',
       exchangeType: initialData?.exchangeType || 'BUY',
       docFile: initialData?.docFile || null,
       documents: initialData?.documents || [],
@@ -290,16 +294,28 @@ export const DealerForm = ({
 
   const [currentDealer, setCurrentDealer] = useState(() => {
     if (initialData?.selectedDealer) return initialData.selectedDealer;
-    if (initialData?.customer_id || initialData?.fullName) {
+    if (initialData?.selectedDealer !== null && (initialData?.customer_id || initialData?.fullName)) {
+      const fullName =
+        initialData.fullName ||
+        initialData.full_name ||
+        buildFullName(
+          initialData.firstName,
+          initialData.middleName,
+          initialData.lastName,
+          initialData.secondLastName
+        );
       return {
         name: initialData.customer_id,
         custom_customer_id: initialData.customer_id,
         customer_id: initialData.customer_id,
-        custom_full_name: initialData.fullName || initialData.full_name,
-        customer_name: initialData.fullName || initialData.full_name,
+        custom_full_name: fullName,
+        customer_name: fullName,
         custom_first_name: initialData.firstName,
         custom_middle_name: initialData.middleName,
         custom_last_name: initialData.lastName,
+        custom_second_last_name_family_name: initialData.secondLastName || '',
+        phone_number: initialData.phone_number || initialData.phoneNumber || '',
+        mobile_no: initialData.phone_number || initialData.phoneNumber || '',
         custom_date_of_birth: initialData.dateOfBirth,
         custom_government_document: initialData.docFile,
         image: initialData.docFile,
@@ -332,12 +348,15 @@ export const DealerForm = ({
       firstName: '',
       middleName: '',
       lastName: '',
+      secondLastName: '',
       fullName: '',
+      phone_number: '',
+      phoneNumber: '',
       dateOfBirth: '',
       exchangeType: methods.getValues('exchangeType') || 'BUY',
       docFile: null,
       documents: [],
-      oet_code: '18',
+      oet_code: '',
       idNumber: '',
       id_issue_date: null,
       id_expiry_date: null,
@@ -354,7 +373,6 @@ export const DealerForm = ({
     );
 
     const fields = [
-      { fieldname: 'fullName', label: 'Dealer Full Name', isFilled: Boolean(watchedValues.fullName?.trim?.()) },
       { fieldname: 'firstName', label: 'First Name', isFilled: Boolean(watchedValues.firstName?.trim?.()) },
       { fieldname: 'lastName', label: 'Last Name', isFilled: Boolean(watchedValues.lastName?.trim?.()) },
       { fieldname: 'dateOfBirth', label: 'Date of Birth', isFilled: Boolean(watchedValues.dateOfBirth) },
@@ -383,10 +401,12 @@ export const DealerForm = ({
 
   const scrollToErrorField = (fieldname) => {
     let el = null;
-    if (fieldname === 'fullName') el = document.getElementById('field-fullName');
+    if (fieldname === 'fullName') el = document.getElementById('field-firstName') || document.getElementById('field-dealer-search');
     else if (fieldname === 'firstName') el = document.getElementById('field-firstName');
     else if (fieldname === 'middleName') el = document.getElementById('field-middleName');
     else if (fieldname === 'lastName') el = document.getElementById('field-lastName');
+    else if (fieldname === 'secondLastName') el = document.getElementById('field-secondLastName');
+    else if (fieldname === 'phone_number') el = document.getElementById('field-phone_number');
     else if (fieldname === 'dateOfBirth') el = document.getElementById('field-dateOfBirth');
     else if (fieldname === 'oet_code') el = document.getElementById('field-oetCode');
     else if (fieldname === 'customer_id') el = document.getElementById('field-customerId');
@@ -485,8 +505,13 @@ export const DealerForm = ({
       return denom >= 1 ? 'Note' : 'Coin';
     };
 
+    const computedFullName =
+      (data.fullName || '').trim() ||
+      buildFullName(data.firstName, data.middleName, data.lastName, data.secondLastName);
+
     onContinue?.({
       ...data,
+      fullName: computedFullName,
       documents: documentRows,
       docFile: documentRows.find(r => r.attachment)?.attachment || data.docFile || null,
       id_issue_date: documentRows[0]?.issue_date || null,
@@ -528,7 +553,7 @@ export const DealerForm = ({
     });
   };
 
-  const FIELD_ORDER = ['fullName', 'firstName', 'middleName', 'lastName', 'dateOfBirth', 'oet_code', 'docFile'];
+  const FIELD_ORDER = ['firstName', 'middleName', 'lastName', 'secondLastName', 'phone_number', 'dateOfBirth', 'oet_code', 'docFile'];
   const FILE_FIELDS = new Set(['docFile']);
 
   const onError = (errors) => {
@@ -552,7 +577,7 @@ export const DealerForm = ({
     );
     const v = methods.getValues();
     const amountDone = Boolean(toCurrency?.code && manualRate && Number(manualRate) > 0 && sendAmount && Number(sendAmount) > 0);
-    const dealerVerified = Boolean(v.fullName?.trim() && v.firstName?.trim() && v.lastName?.trim() && v.dateOfBirth && v.oet_code?.trim());
+    const dealerVerified = Boolean(v.firstName?.trim() && v.lastName?.trim() && v.dateOfBirth && v.oet_code?.trim());
     const docsDone = hasDoc;
     const senderTotal = senderDenomStatusRef.current?.total || 0;
     const senderTarget = senderDenomStatusRef.current?.target || 0;

@@ -2583,6 +2583,24 @@ const MoneyTransfer = () => {
         maximumFractionDigits: 2,
       });
 
+      const customerPhone =
+        transfer.phone_number ||
+        transfer.contact_mobile ||
+        transfer.mobile_no ||
+        transfer.phone ||
+        transfer.mobile ||
+        transfer.contact_number ||
+        form.phone_number ||
+        form.contact_number ||
+        form.contact_mobile ||
+        form.mobile_no ||
+        form.phone ||
+        form.mobile ||
+        selectedCustomer?.mobile_no ||
+        selectedCustomer?.phone_number ||
+        selectedCustomer?.phone ||
+        "";
+
       const transferWithDetails = {
         ...form,
         ...transfer,
@@ -2590,6 +2608,8 @@ const MoneyTransfer = () => {
         full_name: customerFullName || form.full_name || transfer.full_name,
         customer_name: customerFullName || form.full_name || transfer.customer_name,
         customerFullName,
+        phone_number: customerPhone,
+        contact_mobile: customerPhone,
         transfer_type: form.transfer_type || transfer.transfer_type || "Send",
         transaction_type: form.transfer_type || transfer.transfer_type || "Send",
         enable_currency_denomination: form.enable_currency_denomination,
@@ -2606,6 +2626,8 @@ const MoneyTransfer = () => {
       setSuccessInfo({
         customer: customerId,
         customerFullName,
+        contact_mobile: customerPhone,
+        phone_number: customerPhone,
         transaction: transfer.name,
         amount: Number(form.amount || 0),
         currency,
@@ -3034,13 +3056,22 @@ const MoneyTransfer = () => {
         "",
       contact_mobile:
         transfer.contact_mobile ||
+        transfer.phone_number ||
+        transfer.mobile_no ||
         transfer.phone ||
         transfer.mobile ||
+        transfer.contact_number ||
+        transfer.custom_contact_number ||
         form.contact_mobile ||
+        form.phone_number ||
+        form.mobile_no ||
         form.phone ||
         form.mobile ||
-        form.mobile_no ||
+        form.contact_number ||
         info?.contact_mobile ||
+        info?.phone_number ||
+        info?.mobile_no ||
+        info?.phone ||
         "",
       dob:
         transfer.dob ||

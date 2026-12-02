@@ -16,6 +16,7 @@ import { useERPFileUpload } from '../hooks/useERPFileUpload';
 import { useDispatch } from 'react-redux';
 import { setIsDealer } from '../store/exchangeSlice';
 import { createCustomer, fetchNewCustomerId } from '../features/exchange/api/customer';
+import { buildFullName } from '../utils/customerName';
 import { ShieldCheck } from 'lucide-react';
 
 const Step = {
@@ -91,8 +92,11 @@ const DealerExchange = () => {
       firstName: '',
       lastName: '',
       middleName: '',
+      secondLastName: '',
       fullName: '',
+      phone_number: '',
       dateOfBirth: '',
+      oet_code: '',
       foreignCurrency: '',
       receiverCurrency: '',
       exchangeType: currentExchangeType,
@@ -175,18 +179,21 @@ const DealerExchange = () => {
       return;
     }
     let uploadedFileUrl = data.docFile;
+    const rawFullName = (
+      (data.fullName || '').trim() ||
+      buildFullName(data.firstName, data.middleName, data.lastName, data.secondLastName)
+    );
+    let dealerKey = (data.customer_id || '').trim();
     try {
       if (data.docFile instanceof File) {
         uploadedFileUrl = await uploadFile(data.docFile, { isPrivate: 0 });
       }
 
-      const rawFullName = (data.fullName || '').trim();
       const rawDob = data.dateOfBirth;
       const formattedDob = rawDob
         ? (typeof rawDob === 'string' ? rawDob.split('T')[0] : new Date(rawDob).toISOString().split('T')[0])
         : '';
 
-      let dealerKey = (data.customer_id || '').trim();
       if (!dealerKey) {
         try {
           dealerKey = await fetchNewCustomerId(loginUser);
@@ -205,6 +212,7 @@ const DealerExchange = () => {
         const created = await createCustomer(
           {
             ...data,
+            fullName: rawFullName,
             customer_id: dealerKey,
             customer_group: 'Dealer',
             dateOfBirth: formattedDob,
@@ -217,7 +225,7 @@ const DealerExchange = () => {
         finalCustomerId = created?.name || created?.custom_customer_id || dealerKey;
       }
 
-      const resolvedName = rawFullName || data.fullName || [data.firstName, data.lastName].filter(Boolean).join(' ');
+      const resolvedName = rawFullName || buildFullName(data.firstName, data.middleName, data.lastName, data.secondLastName);
       const enrichedData = {
         ...data,
         fullName: resolvedName,
@@ -271,8 +279,11 @@ const DealerExchange = () => {
       firstName: '',
       lastName: '',
       middleName: '',
+      secondLastName: '',
       fullName: '',
+      phone_number: '',
       dateOfBirth: '',
+      oet_code: '',
       localCurrency: 'FJD',
       foreignCurrency: '',
       exchangeType: exchangeType,
@@ -491,7 +502,15 @@ const DealerExchange = () => {
         formattedDob = transferPayload.dateOfBirth.split('T')[0];
       }
 
-      const rawFullName = (transferPayload.fullName || '').trim();
+      const rawFullName = (
+        (transferPayload.fullName || '').trim() ||
+        buildFullName(
+          transferPayload.firstName,
+          transferPayload.middleName,
+          transferPayload.lastName,
+          transferPayload.secondLastName
+        )
+      );
       const nameParts = rawFullName.split(/\s+/).filter(Boolean);
       const computedFirst = transferPayload.firstName || nameParts[0] || '';
       const computedLast = transferPayload.lastName || (nameParts.length > 1 ? nameParts.slice(1).join(' ') : computedFirst);
@@ -512,8 +531,11 @@ const DealerExchange = () => {
         data: {
           customer_id: dealerKey,
           first_name: computedFirst,
+          middle_name: transferPayload.middleName || '',
           last_name: computedLast,
+          second_last_name_family_name: transferPayload.secondLastName || '',
           full_name: rawFullName,
+          phone_number: transferPayload.phone_number || transferPayload.phoneNumber || null,
           date_of_birth: formattedDob,
           customer_name_and_dob: dealerKey,
           oet_code: transferPayload.oet_code,

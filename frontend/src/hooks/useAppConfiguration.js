@@ -39,3 +39,64 @@ export function useAppConfiguration() {
   return { loading, error, potOptions };
 }
 
+let cachedMoneyFieldLimit = null;
+let moneyFieldLimitPromise = null;
+
+export function useAppMoneyFieldLimit() {
+  const [loading, setLoading] = useState(cachedMoneyFieldLimit === null);
+  const [error, setError] = useState(null);
+  const [fieldLimits, setFieldLimits] = useState(() => (cachedMoneyFieldLimit !== null ? cachedMoneyFieldLimit : {}));
+
+  useEffect(() => {
+    if (cachedMoneyFieldLimit !== null) {
+      setFieldLimits(cachedMoneyFieldLimit);
+      setLoading(false);
+      return;
+    }
+
+    let isMounted = true;
+
+    async function fetchConfig() {
+      try {
+        setLoading(true);
+        if (!moneyFieldLimitPromise) {
+          moneyFieldLimitPromise = fetch("/api/method/moneygram.moneygram.api.app_configuration.get_global_money_field_limit")
+            .then(async (potRes) => {
+              if (potRes.ok) {
+                const data = await potRes.json();
+                return data?.message !== undefined ? data.message : {};
+              }
+              return {};
+            })
+            .catch((err) => {
+              moneyFieldLimitPromise = null;
+              throw err;
+            });
+        }
+
+        const options = await moneyFieldLimitPromise;
+        cachedMoneyFieldLimit = options;
+        if (isMounted) {
+          setFieldLimits(options);
+        }
+      } catch (err) {
+        console.error("[useAppConfiguration]", err);
+        if (isMounted) {
+          setError(err.message ?? "Failed to load App Configuration");
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    fetchConfig();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  return { loading, error, fieldLimits };
+}

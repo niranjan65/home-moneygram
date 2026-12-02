@@ -1,6 +1,6 @@
-# Home Portal Production v1 Deployment
+# Home Portal Production v2 Deployment
 
-This document covers the React/Frappe portal on branch `production-v1`. Deploy it together with the Moneygram app branch of the same name.
+This document covers the React/Frappe portal on branch `production-v2`. Deploy it together with the Moneygram app branch of the same name.
 
 ## Included workflows
 
@@ -14,14 +14,14 @@ This document covers the React/Frappe portal on branch `production-v1`. Deploy i
 
 ## Backend dependency
 
-The portal requires the `moneygram` app from `production-v1`. All master-data fixtures, roles, location mappings, denomination items, branch prices, compliance defaults, and negative-stock enforcement are owned by Moneygram. See `apps/moneygram/PRODUCTION_DEPLOYMENT.md`.
+The portal requires the `moneygram` app from `production-v2`. All master-data fixtures, roles, location mappings, denomination items, branch prices, compliance defaults, and negative-stock enforcement are owned by Moneygram. See `apps/moneygram/PRODUCTION_DEPLOYMENT.md`.
 
 ## Production build
 
 ```bash
 cd /home/erpnext/frappe-mmel/apps/home
 git fetch upstream
-git switch production-v1
+git switch production-v2
 npm install
 npm run build
 
@@ -52,6 +52,6 @@ The Home repository contains no business fixtures. It never packages passwords, 
 
 The frontend is a static versioned build. To roll back, select the previously approved Home commit, run `npm run build`, clear the site cache, and restart services. Backend rollback must use the matching Moneygram commit and must not reverse database migrations without a reviewed recovery plan.
 
-## Production v1 notes — 30 November 2026
+## Production v2 notes — 30 November 2026
 
 The production build includes the current Cash Counter UI, reports, manager approval views, phone/country validation work, stock error display, and transaction workflow fixes. It is compiled and verified together with the matching Moneygram production branch.

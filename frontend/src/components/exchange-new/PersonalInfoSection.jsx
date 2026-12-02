@@ -6,10 +6,18 @@ import { personalInfoFields } from '../../features/exchange/config/formFields';
 import { locationFields } from '../../features/exchange/config/formFields';
 import { useCountries } from '../../hooks/useCountry';
 
+const NAME_FIELD_NAMES = new Set([
+  'firstName',
+  'middleName',
+  'lastName',
+  'secondLastName',
+]);
+
 export const PersonalInfoSection = ({ onUserDetailEdit }) => {
   const { register, watch, setValue, formState: { errors } } = useFormContext();
   const { countries, loading: countryLoading, error: countryError } = useCountries();
   const countryValue = watch('country') ?? '';
+  const contactFields = personalInfoFields.filter((f) => !NAME_FIELD_NAMES.has(f.name));
 
   const occupations = [
     'Accountant / Auditor',
@@ -39,7 +47,7 @@ export const PersonalInfoSection = ({ onUserDetailEdit }) => {
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {personalInfoFields.map(({ name, label, placeholder, rules, ...rest }) => (
+      {contactFields.map(({ name, label, placeholder, rules, ...rest }) => (
         <div key={name}>
           {
             rules.required

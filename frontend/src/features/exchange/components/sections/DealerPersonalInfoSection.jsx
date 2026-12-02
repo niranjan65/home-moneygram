@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef, useCallback, useMemo } from 'react';
 import { Controller, useFormContext } from 'react-hook-form';
-import { User, Calendar, FileText, ChevronDown, Upload, CheckCircle2, X, Search, RefreshCw, Plus, Hash } from 'lucide-react';
+import { User, UserPlus, Calendar, FileText, ChevronDown, Upload, CheckCircle2, X, Search, RefreshCw, Hash, Phone } from 'lucide-react';
 import { FieldLabel, fieldCls, ErrorMsg } from '../ui/FormUtilities';
 import DatePicker from 'react-datepicker';
 import 'react-datepicker/dist/react-datepicker.css';
@@ -9,7 +9,64 @@ import { useAppConfiguration } from '../../../../hooks/useAppConfiguration';
 import { useUser } from '../../../../context/UserContext';
 import { sessionAxios as axios } from '../../../../api/sessionClient.js';
 import { fetchNewCustomerId } from '../../api/customer';
-import { sanitizeCustomerInput, isAllowedCustomerChar } from '../../../../utils/sanitizeInput';
+import {
+  sanitizeLettersWithSpaces,
+  isAllowedLettersWithSpaces,
+  sanitizeDigitsOnly,
+} from '../../../../utils/sanitizeInput';
+import PhoneNumberInput from '../../../../components/common/PhoneNumberInput';
+import {
+  normalizePhoneInputValue,
+  validatePhoneNumber,
+} from '../../../../utils/phoneValidation';
+import {
+  buildFullName,
+  splitFullNameFallback,
+  resolveCustomerNameParts,
+} from '../../../../utils/customerName';
+
+const getDealerDisplayName = (c) => resolveCustomerNameParts(c).fullName;
+
+const DEALER_NAME_FIELDS = [
+  {
+    name: 'firstName',
+    label: 'First/Given Name',
+    placeholder: 'e.g. John',
+    required: true,
+    rules: {
+      required: 'First Name is required',
+      minLength: { value: 2, message: 'First name is too short' },
+    },
+  },
+  {
+    name: 'middleName',
+    label: 'Middle Name',
+    placeholder: 'optional',
+    required: false,
+    rules: {
+      minLength: { value: 2, message: 'Too short' },
+    },
+  },
+  {
+    name: 'lastName',
+    label: 'Last/Family Name',
+    placeholder: 'e.g. Smith',
+    required: true,
+    rules: {
+      required: 'Last Name is required',
+      minLength: { value: 2, message: 'Last name is too short' },
+    },
+  },
+  {
+    name: 'secondLastName',
+    label: 'Second Last/Family Name',
+    placeholder: 'optional',
+    required: false,
+    rules: {
+      minLength: { value: 2, message: 'Too short' },
+    },
+  },
+];
 
 export const DealerPersonalInfoSection = ({
   hideCardWrapper = false,
@@ -18,58 +75,77 @@ export const DealerPersonalInfoSection = ({
   onDealerChange,
   selectedDealer: controlledDealer,
 }) => {
-  const { register, watch, setValue, formState: { errors } } = useFormContext();
+  const { register, control, watch, setValue, getValues, formState: { errors } } = useFormContext();
   const { previewUrl, previewFile, fetchAndFillCustomer, removeFile, handleFile } = useCustomer();
   const { potOptions, loading: potLoading, error: potError } = useAppConfiguration();
   const loginUser = useUser();
   const [dragOver, setDragOver] = useState(false);
+  const [phoneCountry, setPhoneCountry] = useState('FJ');
 
-  // Combobox & Dealer Search State
+  // Combobox & Unified Dealer Search State
   const [dealers, setDealers] = useState([]);
   const [dealersLoading, setDealersLoading] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const [nameQuery, setNameQuery] = useState(() => {
-    return sanitizeCustomerInput(controlledDealer?.custom_full_name || controlledDealer?.customer_name || watch('fullName') || '');
-  });
+  const [searchQuery, setSearchQuery] = useState(() => getDealerDisplayName(controlledDealer) || '');
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const [selectedDealer, setSelectedDealer] = useState(controlledDealer || null);
+
+  const firstNameVal = watch('firstName');
+  const middleNameVal = watch('middleName');
+  const lastNameVal = watch('lastName');
+  const secondLastNameVal = watch('secondLastName');
+  const fullName = watch('fullName');
+  const customerId = watch('customer_id');
+
+  const computedFullName = useMemo(
+    () => buildFullName(firstNameVal, middleNameVal, lastNameVal, secondLastNameVal),
+    [firstNameVal, middleNameVal, lastNameVal, secondLastNameVal]
+  );
 
   useEffect(() => {
     if (controlledDealer === null && selectedDealer !== null) {
       setSelectedDealer(null);
     } else if (controlledDealer && (!selectedDealer || selectedDealer.name !== controlledDealer.name)) {
       setSelectedDealer(controlledDealer);
-      const dName = sanitizeCustomerInput(controlledDealer.custom_full_name || controlledDealer.customer_name || controlledDealer.name || '');
-      if (dName) setNameQuery(dName);
+      const dName = getDealerDisplayName(controlledDealer);
+      if (dName) setSearchQuery(dName);
     }
   }, [controlledDealer]);
+
+  // Auto-compute fullName when creating a new dealer
+  useEffect(() => {
+    if (!selectedDealer) {
+      if ((getValues('fullName') || '') !== computedFullName) {
+        setValue('fullName', computedFullName, { shouldDirty: Boolean(computedFullName) });
+      }
+    }
+  }, [computedFullName, selectedDealer, setValue, getValues]);
 
   const containerRef = useRef(null);
   const debounceRef = useRef(null);
   const masterListRef = useRef([]);
+  const activeSearchTermRef = useRef('');
 
-  // Watch fullName and customer_id
-  const fullName = watch('fullName');
-  const customerId = watch('customer_id');
-
-  // Auto-generate unique 6-character Customer ID (ME#### series) if empty
+  // Auto-generate unique 6-character Dealer ID (ME#### series) when name details are entered
   useEffect(() => {
-    if (!customerId && loginUser?.user && !selectedDealer) {
+    if (
+      !customerId &&
+      loginUser?.user &&
+      !selectedDealer &&
+      (firstNameVal?.trim() || lastNameVal?.trim() || fullName?.trim())
+    ) {
       fetchNewCustomerId(loginUser).then((code) => {
         if (code) setValue('customer_id', code);
       });
     }
-  }, [customerId, loginUser, setValue, selectedDealer]);
+  }, [customerId, loginUser, setValue, selectedDealer, firstNameVal, lastNameVal, fullName]);
 
   const handleRegenerateId = async () => {
     const code = await fetchNewCustomerId(loginUser);
     if (code) setValue('customer_id', code);
   };
 
-  register('fullName', {
-    required: 'Full Name is required',
-    minLength: { value: 3, message: 'Name is too short' },
-  });
+  register('fullName');
 
   register('docFile', {
     required: 'Passport photo / scan is required',
@@ -102,6 +178,8 @@ export const DealerPersonalInfoSection = ({
   const searchDealers = useCallback(
     async (searchTerm = '') => {
       if (!loginUser?.user) return;
+      const trimmedTerm = searchTerm.trim();
+      activeSearchTermRef.current = trimmedTerm.toLowerCase();
       setDealersLoading(true);
       try {
         let list = [];
@@ -112,7 +190,7 @@ export const DealerPersonalInfoSection = ({
             '/api/method/moneygram.moneygram.api.get_transactions.get_customers_list',
             {
               params: {
-                search: searchTerm.trim() || undefined,
+                search: trimmedTerm || undefined,
                 customer_group: 'Dealer',
                 limit: 50,
               },
@@ -130,7 +208,7 @@ export const DealerPersonalInfoSection = ({
         }
 
         // 2. Direct Customer doctype fallback query strictly with customer_group = 'Dealer'
-        // Only run fallback if list is empty, and NEVER use or_filters as it overrides the AND condition
+        // Only run fallback if list is empty and searchTerm is empty (or filter client-side), and NEVER use or_filters as it overrides the AND condition
         if (list.length === 0) {
           try {
             const params = {
@@ -144,6 +222,7 @@ export const DealerPersonalInfoSection = ({
                 'custom_first_name',
                 'custom_middle_name',
                 'custom_last_name',
+                'custom_second_last_name_family_name',
                 'custom_date_of_birth',
                 'mobile_no',
                 'image',
@@ -159,6 +238,7 @@ export const DealerPersonalInfoSection = ({
             directCusts.forEach((dc) => {
               if ((dc.customer_group || '').trim().toLowerCase() === 'dealer') {
                 dc.customer_id = dc.custom_customer_id || dc.name;
+                dc.phone_number = dc.mobile_no || '';
                 if (!list.some((existing) => existing.name === dc.name)) {
                   list.push(dc);
                 }
@@ -174,7 +254,7 @@ export const DealerPersonalInfoSection = ({
           (c) => (c?.customer_group || '').trim().toLowerCase() === 'dealer'
         );
 
-        if (!searchTerm && strictlyDealers.length > 0) {
+        if (!trimmedTerm && strictlyDealers.length > 0) {
           masterListRef.current = strictlyDealers;
         }
         setDealers(strictlyDealers);
@@ -187,9 +267,9 @@ export const DealerPersonalInfoSection = ({
     [loginUser]
   );
 
-  // Filtered & scored matching dealers
+  // Filtered & scored matching dealers (by name, ID, or phone)
   const visibleDealers = useMemo(() => {
-    const q = (nameQuery || '').trim().toLowerCase();
+    const q = (searchQuery || '').trim().toLowerCase();
     const source = (masterListRef.current.length > 0 ? masterListRef.current : dealers)
       .filter((c) => (c?.customer_group || '').trim().toLowerCase() === 'dealer');
 
@@ -197,114 +277,127 @@ export const DealerPersonalInfoSection = ({
       return source.slice(0, 20);
     }
 
-    const cleanQ = q.trim().toLowerCase();
-    const cleanDigits = cleanQ.replace(/[\s\-\(\)\+]/g, '');
+    const queryTokens = q.split(/\s+/).filter(Boolean);
+    const cleanDigits = q.replace(/[\s\-()+]/g, '');
+    const isPhoneLikeQuery = /^[\d\s\-()+]+$/.test(q) || cleanDigits.length >= 4;
 
     const getScore = (c) => {
-      const name = (c.custom_full_name || c.customer_name || '').toLowerCase();
+      const displayName = getDealerDisplayName(c).toLowerCase();
+      const partsName = buildFullName(
+        c.custom_first_name,
+        c.custom_middle_name,
+        c.custom_last_name,
+        c.custom_second_last_name_family_name
+      ).toLowerCase();
+      const combinedName = `${displayName} ${partsName}`.trim();
       const id = (c.custom_customer_id || c.customer_id || c.name || '').toLowerCase();
-      const phone = (c.mobile_no || c.phone_number || c.phone || '').toLowerCase();
+      const rawNameKey = (c.name || '').toLowerCase();
+      const phone = (c.mobile_no || c.phone_number || c.phone || c.contact_mobile_no || c.contact_phone || '').toLowerCase();
+      const phoneDigits = phone.replace(/[\s\-()+]/g, '');
       const dob = (c.custom_date_of_birth || '').toLowerCase();
       const passport = (c.custom_passport_number || '').toLowerCase();
 
-      if (cleanDigits && phone) {
-        const phoneDigits = phone.replace(/[\s\-\(\)\+]/g, '');
+      if (id === q || rawNameKey === q) return 100;
+
+      if (isPhoneLikeQuery && cleanDigits && phoneDigits) {
         if (phoneDigits === cleanDigits) return 100;
-        if (phoneDigits.includes(cleanDigits)) return 92;
+        if (phoneDigits.endsWith(cleanDigits)) return 98;
+        if (phoneDigits.startsWith(cleanDigits)) return 96;
+        if (cleanDigits.endsWith(phoneDigits)) return 94;
+        if (phoneDigits.includes(cleanDigits) || cleanDigits.includes(phoneDigits)) return 90;
       }
 
-      if (id === cleanQ) return 100;
-      if (name === cleanQ) return 95;
-      if (id.startsWith(cleanQ)) return 88;
-      if (name.startsWith(cleanQ)) return 85;
-      if (name.includes(cleanQ)) return 70;
-      if (id.includes(cleanQ)) return 60;
-      if (passport.includes(cleanQ)) return 55;
-      if (dob.includes(cleanQ)) return 50;
+      if (phone && phone.includes(q)) return 88;
+      if (displayName === q || partsName === q) return 95;
+      if (id.startsWith(q)) return 88;
+      if (displayName.startsWith(q) || partsName.startsWith(q)) return 85;
+      if (displayName.includes(q) || partsName.includes(q)) return 70;
+      if (queryTokens.length > 1 && queryTokens.every((tok) => combinedName.includes(tok))) return 65;
+      if (id.includes(q) || rawNameKey.includes(q)) return 60;
+      if (passport.includes(q)) return 55;
+      if (dob.includes(q)) return 50;
 
       return 0;
     };
 
     const scored = [];
     const seen = new Set();
+    const isLiveResultForCurrentQuery = activeSearchTermRef.current === q;
 
-    source.forEach((c) => {
-      const cId = c?.custom_customer_id || c?.name;
+    const addCandidate = (c, allowBackendFallback) => {
+      if ((c?.customer_group || '').trim().toLowerCase() !== 'dealer') return;
+      const cId = c?.name || c?.custom_customer_id || c?.customer_id;
       if (!cId || seen.has(cId)) return;
       seen.add(cId);
       const score = getScore(c);
-      if (score > 0) scored.push({ c, score });
-    });
+      if (score > 0) {
+        scored.push({ c, score });
+      } else if (allowBackendFallback) {
+        scored.push({ c, score: 10 });
+      }
+    };
+
+    dealers.forEach((c) => addCandidate(c, isLiveResultForCurrentQuery));
+    masterListRef.current.forEach((c) => addCandidate(c, false));
 
     scored.sort((a, b) => b.score - a.score);
     return scored.map((item) => item.c).slice(0, 20);
-  }, [dealers, nameQuery]);
+  }, [dealers, searchQuery]);
 
-  // Prevent typing of any disallowed special characters before input is inserted
-  const handleBeforeInput = (e) => {
-    if (e.data && !isAllowedCustomerChar(e.data)) {
+  // Shared sanitization helpers for restricted fields
+  const handleSanitizedBeforeInput = (e, isAllowedFn) => {
+    if (e.data && !isAllowedFn(e.data)) {
       e.preventDefault();
     }
   };
 
-  // Sanitize text pasted into the dealer name input
-  const handlePaste = (e) => {
+  const applySanitizedFieldValue = (fieldName, raw, sanitizeFn, onAfterSet) => {
+    const sanitized = sanitizeFn(raw);
+    setValue(fieldName, sanitized, { shouldValidate: true, shouldDirty: true });
+    onAfterSet?.(sanitized);
+    return sanitized;
+  };
+
+  const handleSanitizedPaste = (e, fieldName, sanitizeFn, onAfterSet) => {
     const pasted = e.clipboardData?.getData('text') || '';
-    const sanitized = sanitizeCustomerInput(pasted);
+    const sanitized = sanitizeFn(pasted);
     if (sanitized !== pasted) {
       e.preventDefault();
       const input = e.target;
       const start = input.selectionStart ?? 0;
       const end = input.selectionEnd ?? 0;
       const current = input.value || '';
-      const updated = current.slice(0, start) + sanitized + current.slice(end);
-      handleNameQueryChange(updated);
+      const updated = sanitizeFn(current.slice(0, start) + sanitized + current.slice(end));
+      input.value = updated;
+      setValue(fieldName, updated, { shouldValidate: true, shouldDirty: true });
+      onAfterSet?.(updated);
+      const newCursorPos = start + sanitized.length;
+      input.setSelectionRange?.(newCursorPos, newCursorPos);
     }
   };
 
-  // Handle typing in combobox
-  const handleNameQueryChange = (val) => {
-    const sanitizedVal = sanitizeCustomerInput(val);
-    const isCleared = !sanitizedVal || !sanitizedVal.trim();
+  // Handle typing in the separate unified dealer searchbar
+  const handleSearchQueryChange = (val) => {
+    const isCleared = !val || !val.trim();
     const hadSelectedDealer = Boolean(
       selectedDealer && (selectedDealer.name || selectedDealer.customer_id || selectedDealer.custom_customer_id)
     );
-    const prevName = selectedDealer?.custom_full_name || selectedDealer?.customer_name || selectedDealer?.name || '';
 
-    setNameQuery(sanitizedVal);
-    setValue('fullName', sanitizedVal, { shouldValidate: true, shouldDirty: true });
+    setSearchQuery(val);
 
     if (isCleared) {
       if (hadSelectedDealer) {
         onResetAllFields?.();
         handleClearDealer(false);
       } else {
-        setValue('fullName', '');
-        setNameQuery('');
+        setSearchQuery('');
       }
+      setIsDropdownOpen(true);
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = setTimeout(() => {
+        searchDealers('');
+      }, 200);
       return;
-    }
-
-    if (hadSelectedDealer && sanitizedVal !== prevName) {
-      setValue('fullName', sanitizedVal, { shouldValidate: true, shouldDirty: true });
-      setNameQuery(sanitizedVal);
-    }
-
-    if (!selectedDealer && sanitizedVal) {
-      const parts = sanitizedVal.trim().split(/\s+/).filter(Boolean);
-      if (parts.length === 1) {
-        setValue('firstName', parts[0], { shouldValidate: true });
-        setValue('middleName', '', { shouldValidate: true });
-        setValue('lastName', '', { shouldValidate: true });
-      } else if (parts.length === 2) {
-        setValue('firstName', parts[0], { shouldValidate: true });
-        setValue('middleName', '', { shouldValidate: true });
-        setValue('lastName', parts[1], { shouldValidate: true });
-      } else if (parts.length > 2) {
-        setValue('firstName', parts[0], { shouldValidate: true });
-        setValue('middleName', parts.slice(1, -1).join(' '), { shouldValidate: true });
-        setValue('lastName', parts[parts.length - 1], { shouldValidate: true });
-      }
     }
 
     setIsDropdownOpen(true);
@@ -312,23 +405,116 @@ export const DealerPersonalInfoSection = ({
 
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
-      searchDealers(sanitizedVal);
+      searchDealers(val);
     }, 250);
   };
 
-  // Handle typing in separate name fields
-  const handleSeparateNameChange = (fieldName, val) => {
-    setValue(fieldName, val, { shouldValidate: true, shouldDirty: true });
-    if (!selectedDealer) {
-      const curFirst = fieldName === 'firstName' ? val : (watch('firstName') || '');
-      const curMiddle = fieldName === 'middleName' ? val : (watch('middleName') || '');
-      const curLast = fieldName === 'lastName' ? val : (watch('lastName') || '');
-      const combined = [curFirst, curMiddle, curLast].filter(Boolean).join(' ');
-      if (combined) {
-        setValue('fullName', combined, { shouldValidate: true, shouldDirty: true });
-        setNameQuery(combined);
-      }
+  const handleClearSearch = () => {
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    setIsDropdownOpen(false);
+    setHighlightedIndex(-1);
+    if (selectedDealer) {
+      onResetAllFields?.();
+      handleClearDealer(false);
+    } else {
+      setSearchQuery('');
     }
+  };
+
+  const syncComputedFullName = (fieldName, val) => {
+    const nextFirst = fieldName === 'firstName' ? val : getValues('firstName');
+    const nextMiddle = fieldName === 'middleName' ? val : getValues('middleName');
+    const nextLast = fieldName === 'lastName' ? val : getValues('lastName');
+    const nextSecondLast = fieldName === 'secondLastName' ? val : getValues('secondLastName');
+    const combined = buildFullName(nextFirst, nextMiddle, nextLast, nextSecondLast);
+    setValue('fullName', combined, { shouldDirty: true });
+  };
+
+  // Name fields: disallow numbers and special characters (letters and spaces only)
+  const handleNamePartBeforeInput = (e) =>
+    handleSanitizedBeforeInput(e, isAllowedLettersWithSpaces);
+
+  const handleNamePartChange = (e, fieldName) => {
+    const raw = e.target.value;
+    const sanitized = applySanitizedFieldValue(
+      fieldName,
+      raw,
+      sanitizeLettersWithSpaces,
+      (cleanVal) => syncComputedFullName(fieldName, cleanVal)
+    );
+    if (sanitized !== raw) {
+      e.target.value = sanitized;
+    }
+  };
+
+  const handleNamePartPaste = (e, fieldName) =>
+    handleSanitizedPaste(
+      e,
+      fieldName,
+      sanitizeLettersWithSpaces,
+      (cleanVal) => syncComputedFullName(fieldName, cleanVal)
+    );
+
+  // Populate phone number cleanly from search/autofill actions
+  const handlePhoneChange = (raw) => {
+    const digits = sanitizeDigitsOnly(raw);
+    const val = normalizePhoneInputValue(digits, phoneCountry) || digits;
+    setValue('phone_number', val, { shouldValidate: true, shouldDirty: true });
+    setValue('phoneNumber', val, { shouldValidate: true, shouldDirty: true });
+    return val;
+  };
+
+  const trimmedSearchQuery = searchQuery.trim();
+  const isSearchMatchingSelected = Boolean(
+    selectedDealer &&
+    trimmedSearchQuery &&
+    trimmedSearchQuery.toLowerCase() === getDealerDisplayName(selectedDealer).trim().toLowerCase()
+  );
+  const canPopulateFromSearch = Boolean(
+    /\p{L}/u.test(trimmedSearchQuery) ||
+    trimmedSearchQuery.replace(/\D/g, '').length > 0
+  );
+  const showAddFromSearch = Boolean(
+    trimmedSearchQuery &&
+    !dealersLoading &&
+    visibleDealers.length === 0 &&
+    !isSearchMatchingSelected &&
+    canPopulateFromSearch
+  );
+
+  // Populate name fields or phone number from the search bar when no dealer matches
+  const handleAddFromSearch = () => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
+
+    if (selectedDealer) {
+      onResetAllFields?.();
+      handleClearDealer(false);
+    }
+
+    const hasLetters = /\p{L}/u.test(trimmed);
+    const digitsOnly = sanitizeDigitsOnly(trimmed);
+
+    if (!hasLetters && digitsOnly.length > 0) {
+      handlePhoneChange(digitsOnly);
+    } else {
+      const cleanName = sanitizeLettersWithSpaces(trimmed).replace(/\s+/g, ' ').trim();
+      if (!cleanName) return;
+      const parts = splitFullNameFallback(cleanName);
+      setValue('firstName', parts.firstName, { shouldValidate: true, shouldDirty: true });
+      setValue('middleName', parts.middleName, { shouldValidate: true, shouldDirty: true });
+      setValue('lastName', parts.lastName, { shouldValidate: true, shouldDirty: true });
+      setValue('secondLastName', parts.secondLastName, { shouldValidate: true, shouldDirty: true });
+      setValue(
+        'fullName',
+        buildFullName(parts.firstName, parts.middleName, parts.lastName, parts.secondLastName),
+        { shouldDirty: true }
+      );
+    }
+
+    setSearchQuery('');
+    setIsDropdownOpen(false);
+    setHighlightedIndex(-1);
   };
 
   // Handle user detail edit when an existing dealer was loaded
@@ -341,7 +527,7 @@ export const DealerPersonalInfoSection = ({
     if (!isDropdownOpen) {
       if (e.key === 'ArrowDown' || e.key === 'Enter') {
         setIsDropdownOpen(true);
-        if (dealers.length === 0) searchDealers(nameQuery);
+        if (dealers.length === 0) searchDealers(searchQuery);
       }
       return;
     }
@@ -379,18 +565,26 @@ export const DealerPersonalInfoSection = ({
     setSelectedDealer(c);
     onDealerChange?.(c);
 
-    const chosenFullName = sanitizeCustomerInput(c.custom_full_name || c.customer_name || c.name || '');
-    const chosenFirstName = c.custom_first_name || chosenFullName.split(' ')[0] || '';
-    const chosenMiddleName = c.custom_middle_name || '';
-    const chosenLastName = c.custom_last_name || chosenFullName.split(' ').slice(1).join(' ') || '';
-    const chosenId = c.custom_customer_id || c.name || '';
+    const resolvedParts = resolveCustomerNameParts(c);
+    const chosenFullName = resolvedParts.fullName;
+    const chosenId = c.custom_customer_id || c.customer_id || c.name || '';
+    const rawPhone = c.mobile_no || c.phone_number || c.phone || '';
+    const cleanedPhoneDigits = sanitizeDigitsOnly(rawPhone);
+    const chosenPhone =
+      (rawPhone && String(rawPhone).trim().startsWith('+')
+        ? normalizePhoneInputValue(rawPhone, phoneCountry)
+        : normalizePhoneInputValue(cleanedPhoneDigits, phoneCountry)) ||
+      cleanedPhoneDigits;
     const docImg = c.custom_government_document || c.image;
 
-    setNameQuery(chosenFullName);
+    setSearchQuery(chosenFullName || chosenId);
     setValue('fullName', chosenFullName, { shouldValidate: true, shouldDirty: true });
-    setValue('firstName', chosenFirstName, { shouldValidate: true, shouldDirty: true });
-    setValue('middleName', chosenMiddleName, { shouldValidate: true, shouldDirty: true });
-    setValue('lastName', chosenLastName, { shouldValidate: true, shouldDirty: true });
+    setValue('firstName', resolvedParts.firstName, { shouldValidate: true, shouldDirty: true });
+    setValue('middleName', resolvedParts.middleName, { shouldValidate: true, shouldDirty: true });
+    setValue('lastName', resolvedParts.lastName, { shouldValidate: true, shouldDirty: true });
+    setValue('secondLastName', resolvedParts.secondLastName, { shouldValidate: true, shouldDirty: true });
+    setValue('phone_number', chosenPhone, { shouldValidate: true, shouldDirty: true });
+    setValue('phoneNumber', chosenPhone, { shouldValidate: true, shouldDirty: true });
     setValue('customer_id', chosenId, { shouldValidate: true, shouldDirty: true });
 
     if (c.custom_date_of_birth) {
@@ -408,30 +602,35 @@ export const DealerPersonalInfoSection = ({
     setIsDropdownOpen(false);
 
     try {
-      await fetchAndFillCustomer(c.name);
+      const fullDealer = await fetchAndFillCustomer(c.name);
+      if (fullDealer) {
+        const fullNameResolved = getDealerDisplayName(fullDealer) || chosenFullName;
+        setSelectedDealer(fullDealer);
+        onDealerChange?.(fullDealer);
+        setSearchQuery(fullNameResolved || chosenId);
+      }
     } catch (err) {
       console.warn('Error fetching full dealer profile:', err);
     }
   };
 
   // Clear dealer selection
-  const handleClearDealer = (keepName = false) => {
+  const handleClearDealer = (keepSearch = false) => {
     setSelectedDealer(null);
     onDealerChange?.(null);
-    if (!keepName) {
-      setNameQuery('');
-      setValue('fullName', '', { shouldValidate: true });
+    if (!keepSearch) {
+      setSearchQuery('');
     }
-    setValue('firstName', '', { shouldValidate: true });
-    setValue('middleName', '', { shouldValidate: true });
-    setValue('lastName', '', { shouldValidate: true });
+    setValue('fullName', '');
+    setValue('firstName', '');
+    setValue('middleName', '');
+    setValue('lastName', '');
+    setValue('secondLastName', '');
+    setValue('phone_number', '');
+    setValue('phoneNumber', '');
+    setPhoneCountry('FJ');
     setValue('customer_id', '');
     removeFile();
-    if (loginUser?.user) {
-      fetchNewCustomerId(loginUser).then((code) => {
-        if (code) setValue('customer_id', code);
-      }).catch((e) => console.error('Failed to regenerate Dealer ID on clear:', e));
-    }
   };
 
   return (
@@ -470,76 +669,66 @@ export const DealerPersonalInfoSection = ({
       )}
 
       <div className={hideCardWrapper ? "flex flex-col gap-5" : "p-5 sm:p-6 flex flex-col gap-5"}>
-        {/* Row 1: Full Name / Dealer Selection Combobox */}
-        <div id="field-fullName" className="relative" ref={containerRef}>
-          <div className="flex items-center justify-between">
-            <FieldLabel required icon={FileText}>Dealer Full Name</FieldLabel>
-            {selectedDealer && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-green-50 text-green-700 border border-green-200">
-                <CheckCircle2 size={12} className="text-green-600" />
-                <span>Existing Dealer ({selectedDealer.custom_customer_id || selectedDealer.name})</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (selectedDealer) onResetAllFields?.();
-                    handleClearDealer(false);
-                  }}
-                  className="ml-1 text-gray-400 hover:text-red-600 cursor-pointer"
-                  title="Clear dealer selection"
-                >
-                  <X size={11} />
-                </button>
-              </span>
+        <input type="hidden" {...register('fullName')} />
+
+        {/* Row 1: Separate Unified Dealer Search Bar */}
+        <div id="field-dealer-search" className="relative" ref={containerRef}>
+          <FieldLabel icon={Search}>Search Dealer</FieldLabel>
+          <div className="flex items-stretch gap-2 mt-1">
+            <div className="relative flex-1 min-w-0">
+              <input
+                type="text"
+                name="search_dealer_unified_field"
+                id="search_dealer_name_input"
+                placeholder="Search dealer by name, ID, or phone number..."
+                autoComplete="one-time-code"
+                data-lpignore="true"
+                data-1p-ignore="true"
+                data-form-type="other"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={isDropdownOpen}
+                value={searchQuery}
+                onFocus={() => {
+                  setIsDropdownOpen(true);
+                  if (dealers.length === 0) {
+                    searchDealers(searchQuery || '');
+                  }
+                }}
+                onChange={(e) => handleSearchQueryChange(e.target.value)}
+                onKeyDown={handleKeyDown}
+                className={`${fieldCls(false)} pr-16 bg-surface`}
+              />
+              <div className="absolute right-3 top-1/2 -translate-y-1/2 text-muted flex items-center gap-1.5">
+                {(searchQuery || selectedDealer) && (
+                  <button
+                    type="button"
+                    onClick={handleClearSearch}
+                    className="p-1 rounded-md hover:bg-chip text-muted hover:text-ink cursor-pointer transition-colors"
+                    title="Clear search and reset dealer"
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+                {dealersLoading ? (
+                  <RefreshCw size={14} className="animate-spin text-brand-600" />
+                ) : (
+                  <Search size={14} />
+                )}
+              </div>
+            </div>
+            {showAddFromSearch && (
+              <button
+                type="button"
+                onClick={handleAddFromSearch}
+                className="inline-flex items-center gap-1.5 px-4 rounded-input bg-brand-600 hover:bg-brand-700 text-white text-label font-semibold whitespace-nowrap transition-colors cursor-pointer shrink-0 shadow-xs"
+                title="Populate new dealer fields with entered search value"
+              >
+                <UserPlus size={15} />
+                <span>Add</span>
+              </button>
             )}
           </div>
-
-          <div className="relative mt-1">
-            <input
-              type="text"
-              name="search_dealer_name_field"
-              id="search_dealer_name_input"
-              placeholder="Type dealer name, Customer ID, or phone to search..."
-              autoComplete="one-time-code"
-              data-lpignore="true"
-              data-1p-ignore="true"
-              data-form-type="other"
-              role="combobox"
-              aria-autocomplete="list"
-              aria-expanded={isDropdownOpen}
-              value={nameQuery !== '' ? nameQuery : (fullName || '')}
-              onFocus={() => {
-                setIsDropdownOpen(true);
-                if (dealers.length === 0) {
-                  searchDealers('');
-                }
-              }}
-              onBeforeInput={handleBeforeInput}
-              onPaste={handlePaste}
-              onChange={(e) => handleNameQueryChange(e.target.value)}
-              onKeyDown={handleKeyDown}
-              className={`${fieldCls(errors.fullName)} pr-10 bg-surface`}
-            />
-            <div className="absolute right-3 top-1/2 -translate-y-1/2 text-muted flex items-center gap-1.5">
-              {dealersLoading ? (
-                <RefreshCw size={14} className="animate-spin text-brand-600" />
-              ) : nameQuery || selectedDealer ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (selectedDealer) onResetAllFields?.();
-                    handleClearDealer(false);
-                  }}
-                  className="p-0.5 hover:text-ink text-muted cursor-pointer"
-                  title="Clear"
-                >
-                  <X size={14} />
-                </button>
-              ) : (
-                <Search size={14} />
-              )}
-            </div>
-          </div>
-          <ErrorMsg message={errors.fullName?.message} />
 
           {/* Autocomplete Dropdown for Dealer */}
           {isDropdownOpen && (
@@ -568,13 +757,13 @@ export const DealerPersonalInfoSection = ({
                   <div className="px-4 py-4 text-center text-xs text-muted">
                     <p className="font-semibold text-ink">No matching dealer</p>
                     <p className="text-caption text-muted mt-0.5">
-                      Enter details to register as new dealer
+                      Enter name and details below to register as new dealer
                     </p>
                   </div>
                 ) : (
                   visibleDealers.map((c, idx) => {
                     const isHighlighted = idx === highlightedIndex;
-                    const cName = c.custom_full_name || c.customer_name || c.name;
+                    const cName = getDealerDisplayName(c);
                     const cId = c.custom_customer_id || c.customer_id || c.name;
                     const phoneNum = c.mobile_no || c.phone_number || c.phone;
                     const dob = c.custom_date_of_birth;
@@ -582,7 +771,10 @@ export const DealerPersonalInfoSection = ({
                     return (
                       <div
                         key={c.name || cId || idx}
-                        onClick={() => handleSelectDealer(c)}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handleSelectDealer(c);
+                        }}
                         onMouseEnter={() => setHighlightedIndex(idx)}
                         className={`px-3.5 py-2.5 flex items-center justify-between cursor-pointer transition-colors ${isHighlighted ? 'bg-danger-bg text-ink' : 'hover:bg-chip text-ink'
                           }`}
@@ -611,53 +803,107 @@ export const DealerPersonalInfoSection = ({
           )}
         </div>
 
-        {/* Row 2: First Name, Middle Name, Last Name (3 columns) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div id="field-firstName">
-            <FieldLabel required icon={User}>First Name</FieldLabel>
-            <input
-              type="text"
-              placeholder="e.g. John"
-              {...register('firstName', {
-                required: 'First Name is required',
-                minLength: { value: 2, message: 'First name is too short' },
-              })}
-              onChange={(e) => handleSeparateNameChange('firstName', e.target.value)}
-              className={`${fieldCls(errors.firstName)} mt-1`}
-            />
-            <ErrorMsg message={errors.firstName?.message} />
+        {/* Existing Dealer Status Alert */}
+        {selectedDealer && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-label px-3.5 py-2.5 rounded-lg font-medium text-green-700 bg-green-50 border border-green-200">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 size={16} className="text-green-600 flex-shrink-0" />
+              <span>
+                Existing dealer loaded:{' '}
+                <strong>{getDealerDisplayName(selectedDealer)}</strong>{' '}
+                (ID: {selectedDealer.custom_customer_id || selectedDealer.name})
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleClearSearch}
+              className="text-caption font-semibold underline underline-offset-2 hover:opacity-80 cursor-pointer"
+            >
+              Clear
+            </button>
           </div>
+        )}
 
-          <div id="field-middleName">
-            <FieldLabel icon={User}>Middle Name</FieldLabel>
-            <input
-              type="text"
-              placeholder="e.g. Robert (optional)"
-              {...register('middleName')}
-              onChange={(e) => handleSeparateNameChange('middleName', e.target.value)}
-              className={`${fieldCls(errors.middleName)} mt-1 border-gray-200`}
-            />
-            <ErrorMsg message={errors.middleName?.message} />
-          </div>
-
-          <div id="field-lastName">
-            <FieldLabel required icon={User}>Last Name</FieldLabel>
-            <input
-              type="text"
-              placeholder="e.g. Smith"
-              {...register('lastName', {
-                required: 'Last Name is required',
-                minLength: { value: 2, message: 'Last name is too short' },
-              })}
-              onChange={(e) => handleSeparateNameChange('lastName', e.target.value)}
-              className={`${fieldCls(errors.lastName)} mt-1`}
-            />
-            <ErrorMsg message={errors.lastName?.message} />
-          </div>
+        {/* Row 2: Individual Name Fields (letters & spaces only; no numbers or special chars) */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {DEALER_NAME_FIELDS.map(({ name, label, placeholder, required, rules }) => (
+            <div key={name} id={`field-${name}`}>
+              <FieldLabel required={required} icon={User}>{label}</FieldLabel>
+              <input
+                type="text"
+                placeholder={placeholder}
+                {...register(name, rules)}
+                onBeforeInput={handleNamePartBeforeInput}
+                onPaste={(e) => handleNamePartPaste(e, name)}
+                onChange={(e) => handleNamePartChange(e, name)}
+                className={`${fieldCls(errors[name])} mt-1`}
+              />
+              <ErrorMsg message={errors[name]?.message} />
+            </div>
+          ))}
         </div>
 
-        {/* Row 3: Date of Birth, OET Code & Dealer ID (3 columns) */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {(computedFullName || fullName) && (
+          <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-surface-alt border border-line text-caption text-muted">
+            <FileText size={13} className="text-brand-600 shrink-0" />
+            <span>
+              Full Name (auto-computed):{' '}
+              <strong className="text-ink font-semibold">
+                {computedFullName || fullName}
+              </strong>
+            </span>
+          </div>
+        )}
+
+        {/* Row 3: Phone Number, Date of Birth, OET Code & Dealer ID */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div id="field-phone_number">
+            <FieldLabel icon={Phone}>Phone Number (Optional)</FieldLabel>
+            <div className="mt-1">
+              <Controller
+                name="phone_number"
+                control={control}
+                rules={{
+                  validate: (val) => {
+                    if (!val || !String(val).trim()) return true;
+                    const res = validatePhoneNumber(val, {
+                      country: phoneCountry,
+                    });
+                    return (
+                      res.isValid ||
+                      res.error ||
+                      'Please enter a valid phone number.'
+                    );
+                  },
+                }}
+                render={({ field, fieldState }) => (
+                  <PhoneNumberInput
+                    id="input-dealer-phone_number"
+                    name={field.name}
+                    ref={field.ref}
+                    value={field.value || ''}
+                    defaultCountry="FJ"
+                    international={false}
+                    placeholder="Enter dealer phone number"
+                    autoComplete="off"
+                    error={fieldState.error?.message || ''}
+                    onCountryChange={(nextCountry) => {
+                      if (nextCountry) setPhoneCountry(nextCountry);
+                    }}
+                    onChange={(nextValue) => {
+                      field.onChange(nextValue);
+                      setValue('phoneNumber', nextValue, {
+                        shouldValidate: false,
+                        shouldDirty: true,
+                      });
+                    }}
+                    onBlur={field.onBlur}
+                  />
+                )}
+              />
+            </div>
+          </div>
+
           <div id="field-dateOfBirth">
             <FieldLabel required icon={Calendar}>Date of Birth</FieldLabel>
             <Controller
@@ -712,7 +958,10 @@ export const DealerPersonalInfoSection = ({
                 <select
                   {...register('oet_code', { required: 'OET Code is required' })}
                   className={`${fieldCls(errors.oet_code)} appearance-none pr-10`}
-                  defaultValue="18"
+                  value={watch('oet_code') || ''}
+                  onChange={(e) => {
+                    setValue('oet_code', e.target.value, { shouldValidate: true, shouldDirty: true });
+                  }}
                 >
                   <option value="" disabled>Select OET Code</option>
                   {potOptions.map(pot => (
@@ -745,7 +994,7 @@ export const DealerPersonalInfoSection = ({
               <input
                 type="text"
                 readOnly
-                placeholder="Auto-generating ID..."
+                placeholder="Generated on name entry..."
                 value={customerId || ''}
                 {...register('customer_id')}
                 className={`w-full px-3.5 py-2.5 rounded-lg border font-mono font-bold tracking-widest text-sm bg-gray-50 ${customerId ? 'text-[#E00000] border-gray-300' : 'text-gray-400 border-gray-200'

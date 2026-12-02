@@ -3,6 +3,7 @@ import { useFormContext } from 'react-hook-form';
 import { getCustomerById } from '../api/customer';
 import { fetchCustomerLastTransaction, extractExchangePrefill } from '../api/lastTransaction';
 import { useUser } from '../../../context/UserContext';
+import { resolveCustomerNameParts } from '../../../utils/customerName';
 
 export const useCustomer = ({ autoFillDocument = true } = {}) => {
   const loginUser = useUser();
@@ -65,11 +66,20 @@ export const useCustomer = ({ autoFillDocument = true } = {}) => {
         mobile_no: customer.mobile_no,
         phone_number: customer.phone_number,
       });
-      setValue('customer_id', customer.custom_customer_id || customer.name || idNumber);
-      setValue('firstName', customer.custom_first_name || '');
-      setValue('lastName', customer.custom_last_name || '');
-      setValue('middleName', customer.custom_middle_name || '');
-      setValue('secondLastName', customer.custom_second_last_name_family_name || '');
+      const resolvedCustId = customer.custom_customer_id || customer.name || idNumber;
+      const {
+        firstName: resolvedFirst,
+        middleName: resolvedMiddle,
+        lastName: resolvedLast,
+        secondLastName: resolvedSecondLast,
+        fullName: resolvedFullName,
+      } = resolveCustomerNameParts(customer);
+
+      setValue('customer_id', resolvedCustId);
+      setValue('firstName', resolvedFirst);
+      setValue('lastName', resolvedLast);
+      setValue('middleName', resolvedMiddle);
+      setValue('secondLastName', resolvedSecondLast);
       setValue('country', customer.custom_country || '');
       setValue('city', customer.custom_city || '');
       const fetchedPhone = customer.mobile_no || customer.phone_number || customer.phone || '';
@@ -80,7 +90,7 @@ export const useCustomer = ({ autoFillDocument = true } = {}) => {
       setValue('dateOfBirth', customer.custom_date_of_birth || '');
       setValue('idIssueCountry', customer.custom_id_issue_country || '');
       setValue('idIssueState', customer.custom_id_issue_stateprovince || '');
-      setValue('idName', customer.custom_full_name || '');
+      setValue('idName', resolvedFullName);
       setValue('idNumber', customer.custom_drivers_licence_number || customer.custom_tin_number || customer.custom_voter_id_number || customer.custom_passport_number || '');
       setValue('idType', customer.custom_government_id || 'Passport');
       setValue('occupation', customer.custom_occupation || '');

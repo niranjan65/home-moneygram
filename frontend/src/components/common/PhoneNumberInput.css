@@ -1,0 +1,97 @@
+.phone-number-input-wrapper {
+  --PhoneInput-color--focus: var(--color-brand-600);
+  --PhoneInputCountrySelect-marginRight: 0.5rem;
+  --PhoneInputCountrySelectArrow-width: 0.35em;
+  --PhoneInputCountrySelectArrow-marginLeft: 0.45rem;
+  --PhoneInputCountrySelectArrow-opacity: 0.65;
+  --PhoneInputCountrySelectArrow-color: var(--color-muted);
+  --PhoneInputCountryFlag-height: 1.15em;
+  --PhoneInputCountryFlag-borderColor: rgba(128, 128, 128, 0.35);
+}
+
+.phone-number-input-wrapper .PhoneInput {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+.phone-number-input-wrapper .PhoneInputCountry {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  padding-right: 0.625rem;
+  margin-right: 0.625rem;
+  border-right: 1px solid var(--color-line);
+  flex-shrink: 0;
+}
+
+.phone-number-input-wrapper .PhoneInputCountrySelect {
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+}
+
+.phone-number-input-wrapper .PhoneInputCountrySelect option {
+  background-color: var(--color-surface);
+  color: var(--color-ink);
+}
+
+.phone-number-input-wrapper .PhoneInputInput {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background-color: transparent;
+  color: var(--color-ink);
+  font-family: inherit;
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  padding: 0;
+  margin: 0;
+}
+
+.phone-number-input-wrapper .PhoneInputInput::placeholder {
+  color: var(--color-muted);
+  font-weight: 400;
+}
+
+.phone-number-input-wrapper .PhoneInputInput:disabled {
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+.phone-number-input-wrapper .PhoneInputInput:focus,
+.phone-number-input-wrapper .PhoneInputInput:focus-visible,
+.phone-number-input-wrapper .PhoneInputCountrySelect:focus,
+.phone-number-input-wrapper .PhoneInputCountrySelect:focus-visible {
+  outline: none;
+}
+
+/* Override global dark-mode focus rule so input blends into the bordered wrapper */
+html.dark .phone-number-input-wrapper .PhoneInputInput:focus,
+.dark .phone-number-input-wrapper .PhoneInputInput:focus,
+html[data-theme="dark"] .phone-number-input-wrapper .PhoneInputInput:focus,
+[data-theme="dark"] .phone-number-input-wrapper .PhoneInputInput:focus {
+  background-color: transparent !important;
+}
+
+.phone-number-input-control {
+  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.phone-number-input-control:focus-within {
+  border-color: var(--color-brand-600);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand-600) 20%, transparent);
+}
+
+.phone-number-input-control[data-invalid="true"] {
+  border-color: var(--color-danger-border);
+  background-color: var(--color-danger-bg);
+}
+
+.phone-number-input-control[data-invalid="true"]:focus-within {
+  border-color: var(--color-danger);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-danger) 20%, transparent);
+}

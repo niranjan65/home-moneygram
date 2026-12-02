@@ -122,15 +122,16 @@ const MoneyExchangeNew = () => {
 
   const [progressInfo, setProgressInfo] = useState({
     completedCount: 0,
-    totalCount: 10,
+    totalCount: 9,
     customerVerified: false,
+    customerFirstInvalidField: 'first_name',
     amountDone: false,
     complianceDone: false,
     docsDone: false,
     fjdTotal: 0,
   });
 
-  const scrollToSection = useCallback((type) => {
+  const scrollToSection = useCallback((type, fieldHint) => {
     let target = null;
     let focusInput = null;
 
@@ -138,8 +139,23 @@ const MoneyExchangeNew = () => {
       target = document.getElementById('field-sendAmount') || document.getElementById('section-currency-amount');
       focusInput = target?.querySelector('input[type="number"]') || target?.querySelector('input');
     } else if (type === 'customer') {
-      target = document.getElementById('field-idName') || document.getElementById('section-id-verification') || document.getElementById('section-customer');
-      focusInput = target?.querySelector('input');
+      const customerFieldIdMap = {
+        first_name: 'field-firstName',
+        middle_name: 'field-middleName',
+        last_name: 'field-lastName',
+        second_last_name_family_name: 'field-secondLastName',
+        phone_number: 'field-phone_number',
+        dob: 'field-dateOfBirth',
+        risk_level: 'field-riskLevel',
+      };
+      const targetId = customerFieldIdMap[fieldHint] || 'field-firstName';
+      target =
+        document.getElementById(targetId) ||
+        document.getElementById('field-firstName') ||
+        document.getElementById('field-customer-search') ||
+        document.getElementById('section-id-verification') ||
+        document.getElementById('section-customer');
+      focusInput = target?.querySelector('select, input');
     } else if (type === 'compliance') {
       target = document.getElementById('rbf-compliance-section') || document.getElementById('section-rbf-compliance');
       focusInput = target?.querySelector('select, input, textarea');
@@ -171,6 +187,7 @@ const MoneyExchangeNew = () => {
         prev.completedCount === newCompleted &&
         prev.totalCount === newTotal &&
         prev.customerVerified === info.customerVerified &&
+        prev.customerFirstInvalidField === info.customerFirstInvalidField &&
         prev.amountDone === info.amountDone &&
         prev.complianceDone === info.complianceDone &&
         prev.docsDone === info.docsDone &&
@@ -608,6 +625,17 @@ const MoneyExchangeNew = () => {
 
       const localAmount = transferPayload.exchangeType === 'BUY' ? transferPayload.sendAmount : transferPayload.receiverGets;
       const foreignAmount = transferPayload.exchangeType === 'BUY' ? transferPayload.receiverGets : transferPayload.sendAmount;
+      const resolvedFullName =
+        (transferPayload.idName || '').trim() ||
+        [
+          transferPayload.firstName,
+          transferPayload.middleName,
+          transferPayload.lastName,
+          transferPayload.secondLastName,
+        ]
+          .map((part) => (part || '').trim())
+          .filter(Boolean)
+          .join(' ');
 
       const apiPayload = {
         data: {
@@ -615,6 +643,7 @@ const MoneyExchangeNew = () => {
           documents: uploadedDocuments,
           passport_number: transferPayload.idNumber,
           first_name: transferPayload.firstName,
+          middle_name: transferPayload.middleName || '',
           last_name: transferPayload.lastName,
           phone_number: transferPayload.phone_number || transferPayload.phoneNumber || transferPayload.phone || null,
           receiver_mailid: transferPayload.email || senderInfo.email,
@@ -623,8 +652,8 @@ const MoneyExchangeNew = () => {
           id_number: transferPayload.idNumber,
           government_id: transferPayload.government_id,
           customer_id: transferPayload.customer_id,
-          customer_name_and_dob: `${transferPayload.idName}_${transferPayload.dateOfBirth}`,
-          full_name: transferPayload.idName,
+          customer_name_and_dob: `${resolvedFullName}_${transferPayload.dateOfBirth}`,
+          full_name: resolvedFullName,
           date_of_birth: transferPayload.dateOfBirth,
           id_issue_date: transferPayload.id_issue_date || null,
           id_expiry_date: transferPayload.id_expiry_date || null,
@@ -681,7 +710,6 @@ const MoneyExchangeNew = () => {
           purposeOfTransaction: transferPayload.purposeOfTransaction,
           travelDate: transferPayload.travelDate,
           destination: transferPayload.destination,
-          pnrNumber: transferPayload.pnrNumber,
           airwaysName: transferPayload.airwaysName,
           flightNumber: transferPayload.flightNumber,
           ticket: ticketDocUrl || (typeof transferPayload.ticket === "string" ? transferPayload.ticket : null),
@@ -1154,13 +1182,13 @@ const MoneyExchangeNew = () => {
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--text-label)", marginBottom: "8px" }}>
                       <strong>Ready to submit</strong>
                       <span style={{ color: "#4A5160" }}>
-                        {progressInfo.completedCount || 0} of {progressInfo.totalCount || 10}
+                        {progressInfo.completedCount || 0} of {progressInfo.totalCount || 9}
                       </span>
                     </div>
                     <div style={{ height: "8px", borderRadius: "8px", background: "#E3E6EB", marginBottom: "12px", overflow: "hidden" }}>
                       <div
                         style={{
-                          width: `${Math.min(100, Math.round(((progressInfo.completedCount || 0) / (progressInfo.totalCount || 10)) * 100))}%`,
+                          width: `${Math.min(100, Math.round(((progressInfo.completedCount || 0) / (progressInfo.totalCount || 9)) * 100))}%`,
                           height: "8px",
                           borderRadius: "8px",
                           background: "#0B7A44",
@@ -1185,14 +1213,14 @@ const MoneyExchangeNew = () => {
                       className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
                       role="button"
                       tabIndex={0}
-                      onClick={() => scrollToSection('customer')}
-                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('customer')}
-                      title="Jump to Customer verification"
+                      onClick={() => scrollToSection('customer', progressInfo.customerFirstInvalidField)}
+                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('customer', progressInfo.customerFirstInvalidField)}
+                      title="Jump to Customer Information"
                     >
                       <span className={`dot ${progressInfo.customerVerified ? "" : "o"}`}>
                         {progressInfo.customerVerified ? "✓" : ""}
                       </span>
-                      <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Customer verified</span>
+                      <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Customer Information</span>
                     </div>
                     <div
                       className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"

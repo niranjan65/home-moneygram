@@ -210,6 +210,7 @@ import { sessionFetch as fetch } from "../../../api/sessionClient.js";
 // createMoneyTransfer.js
 
 import { buildApiUrl, getFetchOptions } from "../config/erpConfig";
+import { buildFullName } from "../../../utils/customerName";
 
 export const createMoneyTransfer = async (
   form,
@@ -291,7 +292,21 @@ export const createMoneyTransfer = async (
       enable_currency_denomination: enableCurrencyDenomination,
 
       customer_id: customerId || form.customer_id || form.customer || null,
-      full_name: form.full_name || form.custom_full_name || "",
+      first_name: form.first_name || form.firstName || "",
+      middle_name: form.middle_name || form.middleName || "",
+      last_name: form.last_name || form.lastName || "",
+      second_last_name_family_name:
+        form.second_last_name_family_name || form.secondLastName || "",
+      full_name:
+        form.full_name ||
+        form.custom_full_name ||
+        buildFullName(
+          form.first_name || form.firstName,
+          form.middle_name || form.middleName,
+          form.last_name || form.lastName,
+          form.second_last_name_family_name || form.secondLastName
+        ) ||
+        "",
       dob: formatDateStr(form.dob || form.custom_date_of_birth),
 
       transfer_type: form.transfer_type || "Send",
@@ -314,7 +329,7 @@ export const createMoneyTransfer = async (
 
       document_upload: documentUrl || form.document_upload || null,
 
-      oet_code: form.oet_code || "18",
+      oet_code: form.oet_code || "",
       reference_number: form.reference_number || "",
       upload_additional_info: form.upload_additional_info || null,
 
@@ -360,8 +375,10 @@ export const createMoneyTransfer = async (
       // Remittance Receiver / Sender Transaction Details
       beneficiary_name: form.beneficiary_name || form.receiver_name || null,
       destination_country: form.destination_country || form.receiver_country || null,
-      foreign_currency: form.foreign_currency || form.foreign_amount || null,
-      foreign_amount: form.foreign_amount || form.foreign_currency || null,
+      foreign_amount:
+        form.foreign_amount !== undefined && form.foreign_amount !== null && form.foreign_amount !== ""
+          ? String(form.foreign_amount)
+          : null,
       exchange_rate:
         form.exchange_rate !== undefined && form.exchange_rate !== "" && !isNaN(Number(form.exchange_rate))
           ? Number(form.exchange_rate)

@@ -67,11 +67,8 @@ export const DOCUMENT_CATEGORIES = [
 
 // Document Type Pills definition matching new-document-layout.html
 const PILL_OPTIONS = [
-  { label: 'TIN', value: 'TIN Card', category: 'Proof of Identity', requiresDocNum: true, requiresExpiry: false },
   { label: 'Passport', value: 'Passport', category: 'Proof of Identity', requiresDocNum: true, requiresExpiry: true },
-  {
-    label: 'Driver\'s licence', value: "Driver's Licence", category: 'Proof of Identity', requiresDocNum: true, requiresExpiry: true
-  },
+  { label: 'Driver’s licence', value: "Driver's Licence", category: 'Proof of Identity', requiresDocNum: true, requiresExpiry: true },
   { label: 'Voter ID', value: 'Voter ID Card', category: 'Proof of Identity', requiresDocNum: true, requiresExpiry: true },
   { label: 'Proof of address', value: 'Proof of Address', category: 'Proof of Address', requiresDocNum: false, requiresExpiry: false },
   { label: 'Other', value: 'Other', category: 'Travel & Supporting', requiresDocNum: false, requiresExpiry: false },
@@ -118,9 +115,9 @@ export default function DocumentUploadTable({
   const [isDragging, setIsDragging] = useState(false);
 
   // Upload Form State (matching new-document-layout.html)
-  const [selectedPill, setSelectedPill] = useState('TIN');
+  const [selectedPill, setSelectedPill] = useState('Passport');
   const [uploadCategory, setUploadCategory] = useState('Proof of Identity');
-  const [uploadDocType, setUploadDocType] = useState('TIN Card');
+  const [uploadDocType, setUploadDocType] = useState('Passport');
   const [subDocType, setSubDocType] = useState('');
   const [documentNumber, setDocumentNumber] = useState('');
   const [issueDate, setIssueDate] = useState('');
@@ -180,9 +177,9 @@ export default function DocumentUploadTable({
   // Open modal for new document
   const handleOpenAddModal = () => {
     setEditingIndex(null);
-    setSelectedPill('TIN');
+    setSelectedPill('Passport');
     setUploadCategory('Proof of Identity');
-    setUploadDocType('TIN Card');
+    setUploadDocType('Passport');
     setSubDocType('');
 
     // Pre-fill document number if provided
@@ -230,7 +227,7 @@ export default function DocumentUploadTable({
       setSelectedPill('Other');
     }
     setUploadCategory(row.document_category || 'Proof of Identity');
-    setUploadDocType(row.document_type || 'TIN Card');
+    setUploadDocType(row.document_type || 'Passport');
     setSubDocType(row.document_type || '');
     setDocumentNumber(row.document_number || '');
     setIsPreFilledNumber(false);

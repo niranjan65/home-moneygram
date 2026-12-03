@@ -1023,7 +1023,7 @@ function CountRecord({ entry, fallbackType }) {
                             </span>
                             {submittedAt && (
                                 <span className="inline-flex items-center gap-1.5">
-                                    <Clock3 size={13} /> {submittedAt}
+                                    <Clock3 size={13} /> {new Date(submittedAt).toLocaleString()}
                                 </span>
                             )}
                         </div>

@@ -1,4 +1,4 @@
-import React, { useId, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import PhoneInput, {
   getCountryCallingCode,
   parsePhoneNumber,
@@ -67,6 +67,7 @@ const PhoneNumberInput = React.forwardRef(
     );
     const [selectedCountry, setSelectedCountry] = useState(defaultCountry);
     const [touched, setTouched] = useState(false);
+    const [hasUnparsedInput, setHasUnparsedInput] = useState(false);
 
     const rawValue = isControlled ? value ?? "" : internalValue;
     const activeCountry = useMemo(() => {
@@ -82,18 +83,31 @@ const PhoneNumberInput = React.forwardRef(
       [rawValue, activeCountry]
     );
 
-    const validation = useMemo(
-      () =>
-        validatePhoneNumber(phoneInputValue ?? rawValue, {
-          country: activeCountry,
-          required,
-          requiredMessage,
-          invalidMessage,
-        }),
-      [phoneInputValue, rawValue, activeCountry, required, requiredMessage, invalidMessage]
-    );
+    const validation = useMemo(() => {
+      if (hasUnparsedInput && !String(rawValue || "").trim()) {
+        return {
+          isValid: false,
+          isPossible: false,
+          error: invalidMessage,
+        };
+      }
+      return validatePhoneNumber(phoneInputValue ?? rawValue, {
+        country: activeCountry,
+        required,
+        requiredMessage,
+        invalidMessage,
+      });
+    }, [
+      hasUnparsedInput,
+      phoneInputValue,
+      rawValue,
+      activeCountry,
+      required,
+      requiredMessage,
+      invalidMessage,
+    ]);
 
-    const hasValue = Boolean(String(rawValue || "").trim());
+    const hasValue = Boolean(String(rawValue || "").trim()) || hasUnparsedInput;
     const shouldShowInternalError =
       Boolean(validation.error) &&
       (showError ||
@@ -102,6 +116,28 @@ const PhoneNumberInput = React.forwardRef(
 
     const displayedError = externalError || (shouldShowInternalError ? validation.error : "");
     const isValidAndNonEmpty = hasValue && validation.isValid && !displayedError;
+
+    const lastValidationReportRef = useRef("");
+    useEffect(() => {
+      if (!onValidationChange) return;
+      const domVal = String(wrapperRef.current?.querySelector("input")?.value || "").trim();
+      const hasRaw = Boolean(String(rawValue || "").trim());
+      const effectiveHasValue = hasRaw || (hasUnparsedInput && Boolean(domVal));
+      const effectiveValidation =
+        !hasRaw && hasUnparsedInput && Boolean(domVal)
+          ? { isValid: false, isPossible: false, error: invalidMessage }
+          : validation;
+      const reportKey = `${effectiveHasValue}|${effectiveValidation.isValid}|${effectiveValidation.isPossible}|${activeCountry}|${String(rawValue || "")}`;
+      if (reportKey !== lastValidationReportRef.current) {
+        lastValidationReportRef.current = reportKey;
+        onValidationChange({
+          ...effectiveValidation,
+          value: String(rawValue || ""),
+          country: activeCountry,
+          hasValue: effectiveHasValue,
+        });
+      }
+    }, [rawValue, hasUnparsedInput, validation, invalidMessage, activeCountry, onValidationChange]);
 
     const callingCode = useMemo(() => {
       if (!showCallingCode || international || !activeCountry) return "";
@@ -114,23 +150,34 @@ const PhoneNumberInput = React.forwardRef(
 
     const handlePhoneChange = (nextValue) => {
       const normalizedNext = nextValue ?? "";
+      const domVal = String(wrapperRef.current?.querySelector("input")?.value || "").trim();
+      const unparsed = !normalizedNext && Boolean(domVal);
+      setHasUnparsedInput(unparsed);
+
       if (!isControlled) {
         setInternalValue(normalizedNext);
       }
 
       const nextParsed = normalizedNext ? parsePhoneNumber(normalizedNext) : undefined;
       const nextCountry = nextParsed?.country || selectedCountry;
-      const nextValidation = validatePhoneNumber(normalizedNext, {
-        country: nextCountry,
-        required,
-        requiredMessage,
-        invalidMessage,
-      });
+      const nextValidation = unparsed
+        ? {
+            isValid: false,
+            isPossible: false,
+            error: invalidMessage,
+          }
+        : validatePhoneNumber(normalizedNext, {
+            country: nextCountry,
+            required,
+            requiredMessage,
+            invalidMessage,
+          });
 
       onValidationChange?.({
         ...nextValidation,
         value: normalizedNext,
         country: nextCountry,
+        hasValue: Boolean(normalizedNext) || unparsed,
       });
 
       onChange?.(normalizedNext, {
@@ -139,6 +186,7 @@ const PhoneNumberInput = React.forwardRef(
         error: nextValidation.error,
         country: nextCountry,
         parsed: nextParsed,
+        hasValue: Boolean(normalizedNext) || unparsed,
       });
     };
 
@@ -239,6 +287,14 @@ const PhoneNumberInput = React.forwardRef(
               ...numberInputProps,
               id: inputId,
               name,
+              onInput: (e) => {
+                numberInputProps.onInput?.(e);
+                const domVal = String(e.currentTarget?.value || "").trim();
+                const unparsed = Boolean(domVal) && !String(rawValue || "").trim();
+                if (unparsed !== hasUnparsedInput) {
+                  setHasUnparsedInput(unparsed);
+                }
+              },
               "aria-invalid": Boolean(displayedError) || undefined,
               "aria-required": required || undefined,
               "aria-describedby": describedBy,

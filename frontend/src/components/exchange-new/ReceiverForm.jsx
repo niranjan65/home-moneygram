@@ -19,7 +19,9 @@ import { DenominationSection } from '../../features/exchange/components/sections
 import { SectionCard, getIdExpiryStatus, FieldLabel, ErrorMsg, fieldCls, selectCls } from './FormUtilities';
 import { RbfComplianceSection } from './RbfComplianceSection';
 import { fetchCustomerLastTransaction, extractExchangePrefill } from '../../features/exchange/api/lastTransaction';
-import { validateCustomerChecklistInfo } from '../../utils/customerInfoChecklist';
+import { isExchangeTinRequired, validateCustomerChecklistInfo } from '../../utils/customerInfoChecklist';
+import { sanitizeDigitsOnly } from '../../utils/sanitizeInput';
+import { validatePhoneNumber } from '../../utils/phoneValidation';
 
 export const ReceiverForm = ({
   initialData,
@@ -82,6 +84,10 @@ export const ReceiverForm = ({
   const [stockLoading, setStockLoading] = useState(false);
   const [cashAccountError, setCashAccountError] = useState('');
   const [phoneCountry, setPhoneCountry] = useState('FJ');
+  const [phoneInputHasInvalidText, setPhoneInputHasInvalidText] = useState(false);
+  const handlePhoneValidationChange = React.useCallback((nextValidation) => {
+    setPhoneInputHasInvalidText(Boolean(nextValidation?.hasValue && !nextValidation?.isValid));
+  }, []);
   const stockErrorRef = useRef(null);
 
   const loginUser = useUser();
@@ -192,8 +198,9 @@ export const ReceiverForm = ({
   const senderInfo = exchangeType === 'BUY' ? foreignCurrencyInfo : baseCurrencyInfo;
   const receiverInfo = exchangeType === 'BUY' ? baseCurrencyInfo : foreignCurrencyInfo;
   const rbfFjdAmount = Number(
-    exchangeType === 'BUY' ? exchangePreview?.rawAmount || 0 : (exchangePreview?.formatted || 0)
+    exchangeType === 'BUY' ? exchangePreview?.rawAmount || 0 : (exchangePreview?.rawAmount || 0)
   );
+  // const rbfFjdAmount = Number(exchangeType === 'BUY' ? fjdSendAmount || 0 : exchangePreview?.rawAmount || 0)
 
   // ── Shared stock check (called on blur + on submit) ────────────────────────────
   const runStockCheck = async (si = senderInfo, ri = receiverInfo) => {
@@ -400,6 +407,7 @@ export const ReceiverForm = ({
     setCashAccountError('');
     setComplianceAssessment(null);
     setPhoneCountry('FJ');
+    setPhoneInputHasInvalidText(false);
 
     // 4. Reset form fields (preserving exchangeType)
     methods.reset({
@@ -494,6 +502,8 @@ export const ReceiverForm = ({
               if (!curDocFile) {
                 methods.setValue('docFile', v, { shouldValidate: true, shouldDirty: true });
               }
+            } else if (k === 'tinNumber') {
+              methods.setValue('tinNumber', sanitizeDigitsOnly(v), { shouldValidate: true, shouldDirty: true });
             } else {
               methods.setValue(k, v, { shouldValidate: true, shouldDirty: true });
             }
@@ -554,6 +564,8 @@ export const ReceiverForm = ({
   const hasExpiredId = idExpiryStatus.isExpired;
 
   const watchedValues = methods.watch();
+  const fjdTransactionAmount = Number(exchangePreview?.rawAmount || 0);
+  const tinRequired = isExchangeTinRequired(exchangeType, fjdTransactionAmount);
 
   const requiredFieldsInfo = React.useMemo(() => {
     const hasIdDoc = Boolean(
@@ -570,8 +582,35 @@ export const ReceiverForm = ({
       { fieldname: 'city', label: 'City', isFilled: Boolean(watchedValues.city?.trim?.()) },
       { fieldname: 'oet_code', label: 'OET Code', isFilled: Boolean(watchedValues.oet_code?.trim?.()) },
       { fieldname: 'risk_level', label: 'Risk Level', isFilled: Boolean(watchedValues.risk_level?.trim?.()) },
-      { fieldname: 'sendAmount', label: 'Exchange Amount', isFilled: Boolean(Number(sendAmount || 0) > 0) },
+      { fieldname: 'toCurrency', label: 'Forex Currency', isFilled: Boolean(toCurrency?.code) },
+      {
+        fieldname: 'sendAmount',
+        label: 'Forex Amount',
+        isFilled: Number.isFinite(Number(sendAmount)) && Number(sendAmount) > 0,
+      },
     ];
+
+    if (tinRequired) {
+      const tinStr = String(watchedValues.tinNumber || '').trim();
+      fields.push({
+        fieldname: 'tinNumber',
+        label: 'TIN Number',
+        isFilled: Boolean(tinStr && /^\d+$/.test(tinStr)),
+      });
+    }
+
+    const phoneStr = String(watchedValues.phone_number || '').trim();
+    if (phoneStr || phoneInputHasInvalidText) {
+      const isPhoneValid =
+        Boolean(phoneStr) &&
+        !phoneInputHasInvalidText &&
+        validatePhoneNumber(phoneStr, { country: phoneCountry, required: false }).isValid;
+      fields.push({
+        fieldname: 'phone_number',
+        label: 'Phone Number',
+        isFilled: isPhoneValid,
+      });
+    }
 
     if (exchangeType === 'SELL') {
       fields.push(
@@ -593,7 +632,7 @@ export const ReceiverForm = ({
       isAllComplete,
       percent,
     };
-  }, [watchedValues, exchangeType, sendAmount, documentRows]);
+  }, [watchedValues, exchangeType, sendAmount, toCurrency, documentRows, tinRequired, phoneCountry, phoneInputHasInvalidText]);
 
   const customerChecklist = React.useMemo(
     () =>
@@ -605,12 +644,16 @@ export const ReceiverForm = ({
           second_last_name_family_name: watchedValues.secondLastName,
           phone_number: watchedValues.phone_number,
           dob: watchedValues.dateOfBirth,
+          tin_number: watchedValues.tinNumber,
+          oet_code: watchedValues.oet_code,
           risk_level: watchedValues.risk_level,
         },
         {
           phoneCountry,
           requirePhone: false,
-          requireTin: false,
+          hasInvalidPhoneInput: phoneInputHasInvalidText,
+          requireTin: tinRequired,
+          requireOet: true,
           minDobAgeYears: 18,
           minFirstNameLength: 2,
           minOptionalNameLength: 2,
@@ -623,8 +666,12 @@ export const ReceiverForm = ({
       watchedValues.secondLastName,
       watchedValues.phone_number,
       watchedValues.dateOfBirth,
+      watchedValues.tinNumber,
+      watchedValues.oet_code,
       watchedValues.risk_level,
       phoneCountry,
+      phoneInputHasInvalidText,
+      tinRequired,
     ]
   );
 
@@ -871,7 +918,7 @@ export const ReceiverForm = ({
       passport_endorsement_completed: data.passport_endorsed ? 1 : 0,
       passport_endorsed: data.passport_endorsed ? 1 : 0,
       tf_form_reference: data.tf_form_reference || null,
-      tinNumber: data.tinNumber || null,
+      tinNumber: String(data.tinNumber || '').trim() || null,
       risk_level: data.risk_level || 'Low',
       remarks: data.remarks || '',
       id_issue_date: data.id_issue_date ? formatDate(data.id_issue_date) : null,
@@ -899,9 +946,8 @@ export const ReceiverForm = ({
   // Ordered list of fields: text-focusable ones use setFocus, file ones use element id scroll
   const FIELD_ORDER = [
     'exchangeType', 'oet_code', 'risk_level', 'remarks',
-    'firstName', 'middleName', 'lastName', 'secondLastName', 'phone_number', 'dateOfBirth', 'government_id', 'idNumber', 'id_issue_date', 'id_expiry_date',
+    'firstName', 'middleName', 'lastName', 'secondLastName', 'phone_number', 'dateOfBirth', 'tinNumber', 'government_id', 'idNumber', 'id_issue_date', 'id_expiry_date',
     'idIssueCountry', 'idIssueState', 'docFile', 'travelDate', 'destination', 'airwaysName', 'flightNumber', 'ticket',
-    'tinNumber',
     'city', 'country',
   ];
   const FILE_FIELDS = new Set(['docFile', 'ticket']);
@@ -1105,9 +1151,11 @@ export const ReceiverForm = ({
               useDocumentTable
               prefillCustomerId={initialData?.request_customer_id || ''}
               exchangeType={exchangeType}
+              tinRequired={tinRequired}
               onCustomerChange={handleCustomerStateChange}
               onResetAllFields={handleResetAllFields}
               onPhoneCountryChange={setPhoneCountry}
+              onPhoneValidationChange={handlePhoneValidationChange}
               selectedCustomer={currentCustomer}
             />
 

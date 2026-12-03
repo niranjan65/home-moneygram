@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useMemo } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   ChevronDown,
   ArrowUpRight,
@@ -12,17 +12,127 @@ import {
 /**
  * Shared Top Navigation Tab Bar for Transaction & Operational pages.
  * Supports:
- * - Buy forex
- * - Sell forex
+ * - Currency exchange (Buy Forex / Sell Forex dropdown)
+ * - Dealer exchange (Buy Forex / Sell Forex dropdown)
  * - Transfer money (Send / Receive dropdown)
- * - Dealer exchange (Buy / Sell dropdown)
  * - Vault/Branch Transfer
  *
  * @param {Object} props
- * @param {('BUY'|'SELL'|'TRANSFER'|'OPERATIONAL')} [props.activeTab] - Optional explicit active tab. Auto-detected from URL if omitted.
+ * @param {('BUY'|'SELL'|'DEALER'|'TRANSFER'|'OPERATIONAL')} [props.activeTab] - Optional explicit active tab. Auto-detected from URL if omitted.
  * @param {('Send'|'Receive')} [props.transferType] - Optional explicit transfer type. Auto-detected from URL if omitted.
  * @param {Function} [props.onTabChange] - Optional callback (target: string) => void.
  */
+function DropdownTab({ containerRef, title, isActive, isOpen, onToggle, items }) {
+  return (
+    <div ref={containerRef} style={{ position: "relative" }}>
+      <button
+        type="button"
+        className={`tab ${isActive ? "on" : ""}`}
+        onClick={onToggle}
+        style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}
+      >
+        <span>{title}</span>
+        <ChevronDown
+          size={16}
+          style={{
+            transform: isOpen ? "rotate(180deg)" : "rotate(0deg)",
+            transition: "transform 0.2s ease",
+          }}
+        />
+      </button>
+
+      {isOpen && (
+        <div
+          style={{
+            position: "absolute",
+            top: "calc(100% + 8px)",
+            left: 0,
+            zIndex: 50,
+            minWidth: "290px",
+            background: "var(--color-surface-elevated)",
+            border: "1px solid var(--color-line)",
+            borderRadius: "16px",
+            padding: "8px",
+            boxShadow: "var(--shadow-sheet)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "4px",
+          }}
+        >
+          {items.map((item) => {
+            const Icon = item.icon;
+            return (
+              <div
+                key={item.key}
+                onClick={item.onClick}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "12px",
+                  padding: "12px 14px",
+                  borderRadius: "12px",
+                  cursor: "pointer",
+                  background: item.active ? "var(--color-chip)" : "transparent",
+                  transition: "background 0.15s ease",
+                }}
+                onMouseEnter={(e) => {
+                  if (!item.active) {
+                    e.currentTarget.style.background = "var(--color-surface-alt)";
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  if (!item.active) {
+                    e.currentTarget.style.background = "transparent";
+                  }
+                }}
+              >
+                <div
+                  style={{
+                    width: "38px",
+                    height: "38px",
+                    borderRadius: "10px",
+                    background: "var(--color-chip)",
+                    display: "grid",
+                    placeItems: "center",
+                    color: "var(--color-ink)",
+                    flexShrink: 0,
+                  }}
+                >
+                  <Icon size={18} />
+                </div>
+                <div>
+                  <strong
+                    style={{
+                      fontSize: "14px",
+                      lineHeight: "20px",
+                      fontWeight: 600,
+                      color: "var(--color-ink)",
+                      display: "block",
+                    }}
+                  >
+                    {item.label}
+                  </strong>
+                  <span
+                    style={{
+                      fontSize: "13px",
+                      lineHeight: "18px",
+                      color: "var(--color-muted)",
+                      display: "block",
+                      marginTop: "2px",
+                    }}
+                  >
+                    {item.desc}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function TransactionTabBar({
   activeTab: controlledActiveTab,
   transferType: controlledTransferType,
@@ -33,9 +143,11 @@ export default function TransactionTabBar({
 }) {
   const location = useLocation();
   const navigate = useNavigate();
+  const [exchangeDropdownOpen, setExchangeDropdownOpen] = useState(false);
   const [transferDropdownOpen, setTransferDropdownOpen] = useState(false);
   const [dealerDropdownOpen, setDealerDropdownOpen] = useState(false);
   const [operationalDropdownOpen, setOperationalDropdownOpen] = useState(false);
+  const exchangeDropdownRef = useRef(null);
   const transferDropdownRef = useRef(null);
   const dealerDropdownRef = useRef(null);
   const operationalDropdownRef = useRef(null);
@@ -43,6 +155,12 @@ export default function TransactionTabBar({
   // Close dropdowns on outside click
   useEffect(() => {
     const handleOutsideClick = (e) => {
+      if (
+        exchangeDropdownRef.current &&
+        !exchangeDropdownRef.current.contains(e.target)
+      ) {
+        setExchangeDropdownOpen(false);
+      }
       if (
         transferDropdownRef.current &&
         !transferDropdownRef.current.contains(e.target)
@@ -62,13 +180,23 @@ export default function TransactionTabBar({
         setOperationalDropdownOpen(false);
       }
     };
-    if (transferDropdownOpen || dealerDropdownOpen || operationalDropdownOpen) {
+    if (
+      exchangeDropdownOpen ||
+      transferDropdownOpen ||
+      dealerDropdownOpen ||
+      operationalDropdownOpen
+    ) {
       document.addEventListener("mousedown", handleOutsideClick);
     }
     return () => {
       document.removeEventListener("mousedown", handleOutsideClick);
     };
-  }, [transferDropdownOpen, dealerDropdownOpen, operationalDropdownOpen]);
+  }, [
+    exchangeDropdownOpen,
+    transferDropdownOpen,
+    dealerDropdownOpen,
+    operationalDropdownOpen,
+  ]);
 
   // Dealer Exchange tab detection
   const isDealerActive = useMemo(() => {
@@ -140,43 +268,29 @@ export default function TransactionTabBar({
     sessionStorage.removeItem("dealerApiResponseDoc");
   };
 
-  const handleBuyClick = (e) => {
-    if (e) e.preventDefault();
-    clearSessionData();
+  const closeAllDropdowns = () => {
+    setExchangeDropdownOpen(false);
     setTransferDropdownOpen(false);
     setDealerDropdownOpen(false);
     setOperationalDropdownOpen(false);
-    if (location.pathname.includes("/exchange")) {
-      if (onTabChange) {
-        onTabChange("BUY");
-      }
-      navigate("/exchange?type=BUY", { replace: true });
-    } else {
-      navigate("/exchange?type=BUY");
-    }
   };
 
-  const handleSellClick = (e) => {
-    if (e) e.preventDefault();
+  const handleExchangeOptionClick = (type) => {
     clearSessionData();
-    setTransferDropdownOpen(false);
-    setDealerDropdownOpen(false);
-    setOperationalDropdownOpen(false);
+    closeAllDropdowns();
     if (location.pathname.includes("/exchange")) {
       if (onTabChange) {
-        onTabChange("SELL");
+        onTabChange(type);
       }
-      navigate("/exchange?type=SELL", { replace: true });
+      navigate(`/exchange?type=${type}`, { replace: true });
     } else {
-      navigate("/exchange?type=SELL");
+      navigate(`/exchange?type=${type}`);
     }
   };
 
   const handleTransferOptionClick = (type) => {
     clearSessionData();
-    setTransferDropdownOpen(false);
-    setDealerDropdownOpen(false);
-    setOperationalDropdownOpen(false);
+    closeAllDropdowns();
     if (location.pathname.includes("/money-transfer")) {
       if (onTabChange) {
         onTabChange(type);
@@ -189,9 +303,7 @@ export default function TransactionTabBar({
 
   const handleDealerOptionClick = (type) => {
     clearSessionData();
-    setTransferDropdownOpen(false);
-    setDealerDropdownOpen(false);
-    setOperationalDropdownOpen(false);
+    closeAllDropdowns();
     if (location.pathname.includes("/dealer-exchange")) {
       if (onTabChange) {
         onTabChange(type);
@@ -204,9 +316,7 @@ export default function TransactionTabBar({
 
   const handleOperationalOptionClick = (path) => {
     clearSessionData();
-    setTransferDropdownOpen(false);
-    setDealerDropdownOpen(false);
-    setOperationalDropdownOpen(false);
+    closeAllDropdowns();
     if (location.pathname.includes(path)) {
       if (onTabChange) {
         onTabChange(path);
@@ -216,7 +326,47 @@ export default function TransactionTabBar({
     }
   };
 
+  const isExchangeActive =
+    resolvedActiveTab === "BUY" || resolvedActiveTab === "SELL";
   const isTransferActive = resolvedActiveTab === "TRANSFER";
+
+  const exchangeItems = [
+    {
+      key: "BUY",
+      label: "Buy Forex",
+      desc: "Customer buys foreign currency",
+      icon: ArrowDownLeft,
+      active: isExchangeActive && resolvedActiveTab === "BUY",
+      onClick: () => handleExchangeOptionClick("BUY"),
+    },
+    {
+      key: "SELL",
+      label: "Sell Forex",
+      desc: "Customer sells foreign currency",
+      icon: ArrowUpRight,
+      active: isExchangeActive && resolvedActiveTab === "SELL",
+      onClick: () => handleExchangeOptionClick("SELL"),
+    },
+  ];
+
+  const dealerItems = [
+    {
+      key: "BUY",
+      label: "Buy Forex",
+      desc: "Purchase foreign currency from dealer",
+      icon: ArrowDownLeft,
+      active: isDealerActive && resolvedDealerType === "Buy",
+      onClick: () => handleDealerOptionClick("BUY"),
+    },
+    {
+      key: "SELL",
+      label: "Sell Forex",
+      desc: "Sell foreign currency to dealer",
+      icon: ArrowUpRight,
+      active: isDealerActive && resolvedDealerType === "Sell",
+      onClick: () => handleDealerOptionClick("SELL"),
+    },
+  ];
 
   const operationalItems = [
     {
@@ -284,198 +434,35 @@ export default function TransactionTabBar({
           boxShadow: "var(--shadow-card)",
         }}
       >
-        <Link
-          to="/exchange?type=BUY"
-          className={`tab ${resolvedActiveTab === "BUY" ? "on" : ""}`}
-          onClick={handleBuyClick}
-        >
-          Buy forex
-        </Link>
-
-        <Link
-          to="/exchange?type=SELL"
-          className={`tab ${resolvedActiveTab === "SELL" ? "on" : ""}`}
-          onClick={handleSellClick}
-        >
-          Sell forex
-        </Link>
+        {/* Currency Exchange Dropdown Tab */}
+        <DropdownTab
+          containerRef={exchangeDropdownRef}
+          title="Currency exchange"
+          isActive={isExchangeActive}
+          isOpen={exchangeDropdownOpen}
+          onToggle={() => {
+            setDealerDropdownOpen(false);
+            setTransferDropdownOpen(false);
+            setOperationalDropdownOpen(false);
+            setExchangeDropdownOpen((prev) => !prev);
+          }}
+          items={exchangeItems}
+        />
 
         {/* Dealer Exchange Dropdown Tab */}
-        <div ref={dealerDropdownRef} style={{ position: "relative" }}>
-          <button
-            type="button"
-            className={`tab ${isDealerActive ? "on" : ""}`}
-            onClick={() => {
-              setTransferDropdownOpen(false);
-              setOperationalDropdownOpen(false);
-              setDealerDropdownOpen((prev) => !prev);
-            }}
-            style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}
-          >
-            <span>
-              Dealer exchange
-            </span>
-            <ChevronDown
-              size={16}
-              style={{
-                transform: dealerDropdownOpen ? "rotate(180deg)" : "rotate(0deg)",
-                transition: "transform 0.2s ease",
-              }}
-            />
-          </button>
-
-          {dealerDropdownOpen && (
-            <div
-              style={{
-                position: "absolute",
-                top: "calc(100% + 8px)",
-                left: 0,
-                zIndex: 50,
-                minWidth: "290px",
-                background: "var(--color-surface-elevated)",
-                border: "1px solid var(--color-line)",
-                borderRadius: "16px",
-                padding: "8px",
-                boxShadow: "var(--shadow-sheet)",
-                display: "flex",
-                flexDirection: "column",
-                gap: "4px",
-              }}
-            >
-              <div
-                onClick={() => handleDealerOptionClick("BUY")}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "12px",
-                  padding: "12px 14px",
-                  borderRadius: "12px",
-                  cursor: "pointer",
-                  background:
-                    isDealerActive && resolvedDealerType === "Buy"
-                      ? "var(--color-chip)"
-                      : "transparent",
-                  transition: "background 0.15s ease",
-                }}
-                onMouseEnter={(e) => {
-                  if (!(isDealerActive && resolvedDealerType === "Buy")) {
-                    e.currentTarget.style.background = "var(--color-surface-alt)";
-                  }
-                }}
-                onMouseLeave={(e) => {
-                  if (!(isDealerActive && resolvedDealerType === "Buy")) {
-                    e.currentTarget.style.background = "transparent";
-                  }
-                }}
-              >
-                <div
-                  style={{
-                    width: "38px",
-                    height: "38px",
-                    borderRadius: "10px",
-                    background: "var(--color-chip)",
-                    display: "grid",
-                    placeItems: "center",
-                    color: "var(--color-ink)",
-                    flexShrink: 0,
-                  }}
-                >
-                  <ArrowDownLeft size={18} />
-                </div>
-                <div>
-                  <strong
-                    style={{
-                      fontSize: "14px",
-                      lineHeight: "20px",
-                      fontWeight: 600,
-                      color: "var(--color-ink)",
-                      display: "block",
-                    }}
-                  >
-                    Buy Forex
-                  </strong>
-                  <span
-                    style={{
-                      fontSize: "13px",
-                      lineHeight: "18px",
-                      color: "var(--color-muted)",
-                      display: "block",
-                      marginTop: "2px",
-                    }}
-                  >
-                    Purchase foreign currency from dealer
-                  </span>
-                </div>
-              </div>
-
-              <div
-                onClick={() => handleDealerOptionClick("SELL")}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "12px",
-                  padding: "12px 14px",
-                  borderRadius: "12px",
-                  cursor: "pointer",
-                  background:
-                    isDealerActive && resolvedDealerType === "Sell"
-                      ? "var(--color-chip)"
-                      : "transparent",
-                  transition: "background 0.15s ease",
-                }}
-                onMouseEnter={(e) => {
-                  if (!(isDealerActive && resolvedDealerType === "Sell")) {
-                    e.currentTarget.style.background = "var(--color-surface-alt)";
-                  }
-                }}
-                onMouseLeave={(e) => {
-                  if (!(isDealerActive && resolvedDealerType === "Sell")) {
-                    e.currentTarget.style.background = "transparent";
-                  }
-                }}
-              >
-                <div
-                  style={{
-                    width: "38px",
-                    height: "38px",
-                    borderRadius: "10px",
-                    background: "var(--color-chip)",
-                    display: "grid",
-                    placeItems: "center",
-                    color: "var(--color-ink)",
-                    flexShrink: 0,
-                  }}
-                >
-                  <ArrowUpRight size={18} />
-                </div>
-                <div>
-                  <strong
-                    style={{
-                      fontSize: "14px",
-                      lineHeight: "20px",
-                      fontWeight: 600,
-                      color: "var(--color-ink)",
-                      display: "block",
-                    }}
-                  >
-                    Sell Forex
-                  </strong>
-                  <span
-                    style={{
-                      fontSize: "13px",
-                      lineHeight: "18px",
-                      color: "var(--color-muted)",
-                      display: "block",
-                      marginTop: "2px",
-                    }}
-                  >
-                    Sell foreign currency to dealer
-                  </span>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        <DropdownTab
+          containerRef={dealerDropdownRef}
+          title="Dealer exchange"
+          isActive={isDealerActive}
+          isOpen={dealerDropdownOpen}
+          onToggle={() => {
+            setExchangeDropdownOpen(false);
+            setTransferDropdownOpen(false);
+            setOperationalDropdownOpen(false);
+            setDealerDropdownOpen((prev) => !prev);
+          }}
+          items={dealerItems}
+        />
 
         {/* Transfer Money Dropdown Tab */}
         <div ref={transferDropdownRef} style={{ position: "relative" }}>
@@ -483,6 +470,7 @@ export default function TransactionTabBar({
             type="button"
             className={`tab ${isTransferActive ? "on" : ""}`}
             onClick={() => {
+              setExchangeDropdownOpen(false);
               setDealerDropdownOpen(false);
               setOperationalDropdownOpen(false);
               setTransferDropdownOpen((prev) => !prev);
@@ -656,6 +644,7 @@ export default function TransactionTabBar({
             type="button"
             className={`tab ${isOperationalActive ? "on" : ""}`}
             onClick={() => {
+              setExchangeDropdownOpen(false);
               setTransferDropdownOpen(false);
               setDealerDropdownOpen(false);
               setOperationalDropdownOpen((prev) => !prev);

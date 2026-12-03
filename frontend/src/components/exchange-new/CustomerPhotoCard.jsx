@@ -385,6 +385,7 @@ export const CustomerPhotoCard = ({
         <div className="flex flex-col gap-3">
           <div className="relative group w-full aspect-4/3 max-h-56 rounded-2xl overflow-hidden bg-surface-alt border border-line shadow-sm flex items-center justify-center">
             <img
+              key={customerImageUrl}
               src={resolveCustomerImageUrl(customerImageUrl)}
               alt="Customer"
               className="w-full h-full object-cover"

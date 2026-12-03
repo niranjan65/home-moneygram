@@ -68,7 +68,7 @@ export const ExchangeSection = ({
 
         <div className="grid grid-cols-1 md:grid-cols-[1fr_1fr_auto_1fr] items-start gap-3 sm:gap-4">
           {/* Column 1: Currency Selector */}
-          <div className="flex flex-col gap-2.5">
+          <div id="field-toCurrency" className="flex flex-col gap-2.5">
             <label className="flex items-center gap-1.5 text-label font-semibold text-ink">
               <Coins size={14} className="text-brand-600 shrink-0" />
               <span>Currency</span>

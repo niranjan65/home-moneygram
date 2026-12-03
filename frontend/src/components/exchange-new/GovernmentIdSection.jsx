@@ -55,6 +55,7 @@ import {
   sanitizeLettersWithSpaces,
   isAllowedLettersWithSpaces,
   sanitizeDigitsOnly,
+  isAllowedDigitsOnly,
 } from "../../utils/sanitizeInput";
 import {
   buildFullName,
@@ -107,9 +108,11 @@ const NAME_PART_FIELDS = [
 
 export const GovernmentIdSection = ({
   exchangeType,
+  tinRequired = false,
   onCustomerChange,
   onResetAllFields,
   onPhoneCountryChange,
+  onPhoneValidationChange,
   useDocumentTable = false,
   prefillCustomerId = "",
   selectedCustomer: controlledCustomer,
@@ -129,12 +132,23 @@ export const GovernmentIdSection = ({
     control,
     formState: { errors },
   } = useFormContext();
+  const tinRequiredRef = useRef(tinRequired);
+  tinRequiredRef.current = tinRequired;
+  useEffect(() => {
+    if (!tinRequired) {
+      const val = String(getValues("tinNumber") || "").trim();
+      if (!val || /^\d+$/.test(val)) {
+        clearErrors("tinNumber");
+      }
+    }
+  }, [tinRequired, getValues, clearErrors]);
   const [dragOver, setDragOver] = useState(false);
   const [ticketPreview, setTicketPreview] = useState(null);
   const [ticketFile, setTicketFile] = useState(null);
   const [ticketDragOver, setTicketDragOver] = useState(false);
   const [isSelfieModalOpen, setIsSelfieModalOpen] = useState(false);
   const [phoneCountry, setPhoneCountry] = useState("FJ");
+  const phoneInvalidRef = useRef(false);
 
   const {
     previewUrl,
@@ -196,6 +210,14 @@ export const GovernmentIdSection = ({
   const masterListRef = useRef([]);
   const activeSearchTermRef = useRef("");
   const requestPrefillAppliedRef = useRef(false);
+  const selectionTokenRef = useRef(0);
+
+  const hasExistingCustomer = Boolean(
+    selectedCustomer &&
+    (selectedCustomer.name ||
+      selectedCustomer.customer_id ||
+      selectedCustomer.custom_customer_id),
+  );
 
   useEffect(() => {
     if (controlledCustomer === null && selectedCustomer !== null) {
@@ -225,6 +247,7 @@ export const GovernmentIdSection = ({
   // Clear all fields that were auto-fetched from previous customer
   const clearFetchedFields = useCallback(
     async (keepSearch = false) => {
+      selectionTokenRef.current += 1;
       setValue("firstName", "");
       setValue("middleName", "");
       setValue("lastName", "");
@@ -233,7 +256,9 @@ export const GovernmentIdSection = ({
       setValue("phone_number", "");
       setValue("phoneNumber", "");
       setPhoneCountry("FJ");
+      phoneInvalidRef.current = false;
       onPhoneCountryChange?.("FJ");
+      onPhoneValidationChange?.({ hasValue: false, isValid: true, value: "", country: "FJ" });
       setValue("dateOfBirth", "");
       setValue("id_issue_date", null);
       setValue("id_expiry_date", null);
@@ -274,6 +299,7 @@ export const GovernmentIdSection = ({
         customerFound: false,
         customer: null,
         imageUrl: "",
+        resetPhoto: true,
       });
     },
     [
@@ -282,6 +308,7 @@ export const GovernmentIdSection = ({
       loginUser,
       onCustomerChange,
       onPhoneCountryChange,
+      onPhoneValidationChange,
       useDocumentTable,
     ],
   );
@@ -703,8 +730,32 @@ export const GovernmentIdSection = ({
     }
   };
 
-  // Handle typing in the single customer searchbar (searches by name, ID, or phone)
-  const handleSearchQueryChange = (val) => {
+  // Handle typing in the single customer searchbar (searches by name, ID, or phone; no special chars)
+  const handleSearchBeforeInput = (e) =>
+    handleSanitizedBeforeInput(e, isAllowedAlphanumericWithSpaces);
+
+  const handleSearchPaste = (e) => {
+    const pasted = e.clipboardData?.getData("text") || "";
+    const sanitized = sanitizeAlphanumericWithSpaces(pasted);
+    if (sanitized !== pasted) {
+      e.preventDefault();
+      const input = e.target;
+      const start = input.selectionStart ?? 0;
+      const end = input.selectionEnd ?? 0;
+      const current = input.value || "";
+      const updated = sanitizeAlphanumericWithSpaces(
+        current.slice(0, start) + sanitized + current.slice(end),
+      );
+      handleSearchQueryChange(updated);
+      const newCursorPos = start + sanitized.length;
+      requestAnimationFrame(() => {
+        input.setSelectionRange?.(newCursorPos, newCursorPos);
+      });
+    }
+  };
+
+  const handleSearchQueryChange = (rawVal) => {
+    const val = sanitizeAlphanumericWithSpaces(rawVal);
     const isCleared = !val || !val.trim();
     const hadSelectedUser = Boolean(
       selectedCustomer &&
@@ -741,6 +792,7 @@ export const GovernmentIdSection = ({
 
   const handleClearSearch = () => {
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    selectionTokenRef.current += 1;
     setIsSearchDropdownOpen(false);
     setHighlightedIndex(-1);
     if (selectedCustomer) {
@@ -845,6 +897,26 @@ export const GovernmentIdSection = ({
   const handleNamePartBeforeInput = (e) =>
     handleSanitizedBeforeInput(e, isAllowedLettersWithSpaces);
 
+  const resetCustomerOnManualNameChange = () => {
+    if (searchQuery) {
+      setSearchQuery("");
+    }
+    setIsSearchDropdownOpen(false);
+    setHighlightedIndex(-1);
+
+    if (hasExistingCustomer) {
+      selectionTokenRef.current += 1;
+      setSelectedCustomer(null);
+      setValue("customer_id", "");
+      onCustomerChange?.({
+        customerFound: false,
+        customer: null,
+        imageUrl: "",
+        resetPhoto: true,
+      });
+    }
+  };
+
   const handleNamePartChange = (e, fieldName) => {
     const raw = e.target.value;
     const sanitized = applySanitizedFieldValue(
@@ -856,15 +928,42 @@ export const GovernmentIdSection = ({
     if (sanitized !== raw) {
       e.target.value = sanitized;
     }
+    resetCustomerOnManualNameChange();
   };
 
-  const handleNamePartPaste = (e, fieldName) =>
+  const handleNamePartPaste = (e, fieldName) => {
     handleSanitizedPaste(
       e,
       fieldName,
       sanitizeLettersWithSpaces,
       (cleanVal) => syncComputedIdName(fieldName, cleanVal),
     );
+    if (e.clipboardData?.getData("text")) {
+      resetCustomerOnManualNameChange();
+    }
+  };
+
+  // Handle typing in TIN Number (digits only)
+  const handleTinBeforeInput = (e) =>
+    handleSanitizedBeforeInput(e, isAllowedDigitsOnly);
+
+  const handleTinChange = (e) => {
+    if (selectedCustomer) handleUserDetailEdit();
+    const raw = e.target.value;
+    const sanitized = applySanitizedFieldValue(
+      "tinNumber",
+      raw,
+      sanitizeDigitsOnly,
+    );
+    if (sanitized !== raw) {
+      e.target.value = sanitized;
+    }
+  };
+
+  const handleTinPaste = (e) => {
+    if (selectedCustomer) handleUserDetailEdit();
+    handleSanitizedPaste(e, "tinNumber", sanitizeDigitsOnly);
+  };
 
   // Populate phone number field cleanly from search/paste actions
   const handlePhoneChange = (raw) => {
@@ -885,6 +984,8 @@ export const GovernmentIdSection = ({
   const handleSelectCustomer = async (c) => {
     if (!c || (c?.customer_group || "").trim().toLowerCase() === "dealer")
       return;
+
+    const selectionToken = ++selectionTokenRef.current;
 
     // When teller selects an existing customer from dropdown, reset previous customer fields
     onResetAllFields?.();
@@ -944,7 +1045,7 @@ export const GovernmentIdSection = ({
       shouldValidate: true,
       shouldDirty: true,
     });
-    setValue("tinNumber", c.custom_tin_number || "", {
+    setValue("tinNumber", sanitizeDigitsOnly(c.custom_tin_number || ""), {
       shouldValidate: true,
       shouldDirty: true,
     });
@@ -998,10 +1099,12 @@ export const GovernmentIdSection = ({
       customerFound: true,
       customer: c,
       imageUrl: chosenImg,
+      resetPhoto: true,
     });
 
     try {
       const fullCustomer = await fetchAndFillCustomer(c.name);
+      if (selectionTokenRef.current !== selectionToken) return;
       if (fullCustomer) {
         const fullName =
           getCustomerDisplayName(fullCustomer) || chosenName;
@@ -1208,6 +1311,8 @@ export const GovernmentIdSection = ({
                       searchCustomers(searchQuery || "");
                     }
                   }}
+                  onBeforeInput={handleSearchBeforeInput}
+                  onPaste={handleSearchPaste}
                   onChange={(e) => {
                     handleSearchQueryChange(e.target.value);
                   }}
@@ -1478,7 +1583,11 @@ export const GovernmentIdSection = ({
                 control={control}
                 rules={{
                   validate: (val) => {
-                    if (!val || !String(val).trim()) return true;
+                    if (!val || !String(val).trim()) {
+                      return phoneInvalidRef.current
+                        ? "Please enter a valid phone number."
+                        : true;
+                    }
                     const res = validatePhoneNumber(val, {
                       country: phoneCountry,
                     });
@@ -1500,6 +1609,12 @@ export const GovernmentIdSection = ({
                     placeholder="Enter customer phone number"
                     autoComplete="off"
                     error={fieldState.error?.message || ""}
+                    onValidationChange={(nextValidation) => {
+                      phoneInvalidRef.current = Boolean(
+                        nextValidation?.hasValue && !nextValidation?.isValid
+                      );
+                      onPhoneValidationChange?.(nextValidation);
+                    }}
                     onCountryChange={(nextCountry) => {
                       if (nextCountry) {
                         setPhoneCountry(nextCountry);
@@ -1586,7 +1701,49 @@ export const GovernmentIdSection = ({
           </div>
         </div>
 
-        {/* Row 3: ID Number & ID Issue Country are managed via Document Upload Table */}
+        {/* Row 4: TIN Number */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div id="field-tinNumber">
+            <FieldLabel required={tinRequired} icon={Hash}>
+              {tinRequired ? "TIN Number" : "TIN Number (Optional)"}
+            </FieldLabel>
+            <input
+              id="input-tinNumber"
+              type="text"
+              inputMode="numeric"
+              pattern="[0-9]*"
+              placeholder={
+                tinRequired
+                  ? "Enter TIN Number (digits only)"
+                  : "e.g. 123456789 (Optional)"
+              }
+              {...register("tinNumber", {
+                validate: (val) => {
+                  const trimmed = String(val || "").trim();
+                  if (tinRequiredRef.current && !trimmed) {
+                    return exchangeType === "SELL"
+                      ? "TIN Number is required for Sell transactions above FJD 2,000"
+                      : "TIN Number is required for Buy transactions above FJD 5,000";
+                  }
+                  if (trimmed && !/^\d+$/.test(trimmed)) {
+                    return "TIN Number must contain numbers only";
+                  }
+                  return true;
+                },
+              })}
+              onBeforeInput={handleTinBeforeInput}
+              onPaste={handleTinPaste}
+              onChange={handleTinChange}
+              className={`${fieldCls(errors.tinNumber)} mt-1`}
+            />
+            <p className="text-caption text-muted mt-1">
+              Required above FJD 5,000 (Buy) or FJD 2,000 (Sell); otherwise optional.
+            </p>
+            <ErrorMsg message={errors.tinNumber?.message} />
+          </div>
+        </div>
+
+        {/* Row 5: ID Number & ID Issue Country are managed via Document Upload Table */}
         {useDocumentTable ? (
           <>
             <input type="hidden" {...register("idNumber")} />

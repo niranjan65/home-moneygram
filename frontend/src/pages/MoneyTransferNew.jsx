@@ -53,6 +53,8 @@ import { useLocation, Link, useNavigate } from "react-router-dom";
 import {
   sanitizeCustomerInput,
   isAllowedCustomerChar,
+  sanitizeAlphanumericWithSpaces,
+  isAllowedAlphanumericWithSpaces,
   sanitizeLettersWithSpaces,
   isAllowedLettersWithSpaces,
   sanitizeDigitsOnly,
@@ -167,7 +169,9 @@ function CustomerAutocompleteInput({
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState(
-    isUnifiedSearch ? (value || "") : sanitizeCustomerInput(value || "")
+    isUnifiedSearch
+      ? sanitizeAlphanumericWithSpaces(value || "")
+      : sanitizeCustomerInput(value || "")
   );
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -183,7 +187,7 @@ function CustomerAutocompleteInput({
       searchField === "phone"
         ? (value || "").replace(/\D/g, "")
         : isUnifiedSearch
-          ? (value || "")
+          ? sanitizeAlphanumericWithSpaces(value || "")
           : sanitizeCustomerInput(value || "")
     );
   }, [value, searchField, isUnifiedSearch]);
@@ -448,7 +452,12 @@ function CustomerAutocompleteInput({
 
   // Prevent typing of any disallowed special characters before input is inserted
   const handleBeforeInput = (e) => {
-    if (isUnifiedSearch) return;
+    if (isUnifiedSearch) {
+      if (e.data && !isAllowedAlphanumericWithSpaces(e.data)) {
+        e.preventDefault();
+      }
+      return;
+    }
     if (searchField === "phone") {
       if (e.data && !/^\d+$/.test(e.data)) {
         e.preventDefault();
@@ -462,20 +471,28 @@ function CustomerAutocompleteInput({
 
   // Sanitize text pasted into the input
   const handlePaste = (e) => {
-    if (isUnifiedSearch) return;
     const pasted = e.clipboardData?.getData("text") || "";
-    const sanitized =
+    const sanitizeFn =
       searchField === "phone"
-        ? pasted.replace(/\D/g, "")
-        : sanitizeCustomerInput(pasted);
+        ? (str) => str.replace(/\D/g, "")
+        : isUnifiedSearch
+          ? sanitizeAlphanumericWithSpaces
+          : sanitizeCustomerInput;
+    const sanitized = sanitizeFn(pasted);
     if (sanitized !== pasted) {
       e.preventDefault();
       const input = e.target;
       const start = input.selectionStart ?? 0;
       const end = input.selectionEnd ?? 0;
       const current = input.value || "";
-      const updated = current.slice(0, start) + sanitized + current.slice(end);
+      const updated = sanitizeFn(
+        current.slice(0, start) + sanitized + current.slice(end)
+      );
       handleQueryChange(updated);
+      const newCursorPos = start + sanitized.length;
+      requestAnimationFrame(() => {
+        input.setSelectionRange?.(newCursorPos, newCursorPos);
+      });
     }
   };
 
@@ -485,7 +502,7 @@ function CustomerAutocompleteInput({
       searchField === "phone"
         ? val.replace(/\D/g, "")
         : isUnifiedSearch
-          ? val
+          ? sanitizeAlphanumericWithSpaces(val)
           : sanitizeCustomerInput(val);
     setQuery(sanitizedVal);
     onChange(sanitizedVal);
@@ -1847,7 +1864,10 @@ const MoneyTransferNew = () => {
 
   const handleNumberInput = (field, e, onCustomChange) => {
     const raw = e.target.value;
-    const digits = sanitizeDigitsOnly(raw);
+    let digits = sanitizeDigitsOnly(raw);
+    if (field === "reference_number") {
+      digits = digits.slice(0, 8);
+    }
     if (raw !== digits) {
       e.target.value = digits;
     }
@@ -1858,16 +1878,17 @@ const MoneyTransferNew = () => {
   const handleNumberPaste = (field, e, onCustomChange) => {
     const pasted = e.clipboardData?.getData("text") || "";
     const digits = sanitizeDigitsOnly(pasted);
-    if (digits !== pasted) {
+    const input = e.target;
+    const start = input.selectionStart ?? 0;
+    const end = input.selectionEnd ?? 0;
+    const current = input.value || "";
+    const rawUpdated = sanitizeDigitsOnly(current.slice(0, start) + digits + current.slice(end));
+    const updated = field === "reference_number" ? rawUpdated.slice(0, 8) : rawUpdated;
+    if (digits !== pasted || updated !== current.slice(0, start) + pasted + current.slice(end)) {
       e.preventDefault();
-      const input = e.target;
-      const start = input.selectionStart ?? 0;
-      const end = input.selectionEnd ?? 0;
-      const current = input.value || "";
-      const updated = sanitizeDigitsOnly(current.slice(0, start) + digits + current.slice(end));
       input.value = updated;
       setTimeout(() => {
-        const nextPos = start + digits.length;
+        const nextPos = Math.min(start + digits.length, updated.length);
         input.setSelectionRange?.(nextPos, nextPos);
       }, 0);
       handleChange(field, updated);
@@ -2004,6 +2025,9 @@ const MoneyTransferNew = () => {
 
     if (key === "tin_number" || key === "reference_number") {
       value = typeof value === "string" ? sanitizeDigitsOnly(value) : value;
+      if (key === "reference_number" && typeof value === "string") {
+        value = value.slice(0, 8);
+      }
     }
 
     if (key === "full_name") {
@@ -3323,6 +3347,10 @@ const MoneyTransferNew = () => {
         filled = !Number.isNaN(num) && num > 0;
       } else if (f.fieldname === "dob") {
         filled = Boolean(val && formatDate(val) && !isFutureDate(val));
+      } else if (f.fieldname === "reference_number") {
+        filled = /^\d{8}$/.test(String(val || "").trim());
+      } else if (f.fieldname === "phone_number") {
+        filled = validatePhoneNumber(val, { country: phoneCountry, required: true }).isValid;
       } else if (f.fieldname === "oet_code") {
         filled = Boolean(val && String(val).trim());
       } else if (f.fieldtype === "Check") {
@@ -3361,6 +3389,10 @@ const MoneyTransferNew = () => {
           filled = !Number.isNaN(num) && num > 0;
         } else if (fieldname === "dob") {
           filled = Boolean(val && formatDate(val) && !isFutureDate(val));
+        } else if (fieldname === "reference_number") {
+          filled = /^\d{8}$/.test(String(val || "").trim());
+        } else if (fieldname === "phone_number") {
+          filled = validatePhoneNumber(val, { country: phoneCountry, required: true }).isValid;
         } else {
           filled = val !== undefined && val !== null && String(val).trim() !== "";
         }
@@ -3423,7 +3455,7 @@ const MoneyTransferNew = () => {
       percent,
       isAllComplete,
     };
-  }, [usableFields, form, currencyDenominationRows, shouldShowField, documentRows]);
+  }, [usableFields, form, currencyDenominationRows, shouldShowField, documentRows, phoneCountry]);
 
   const customerInfoChecklist = React.useMemo(
     () =>
@@ -3910,10 +3942,11 @@ const MoneyTransferNew = () => {
     } else if (!/^\d+$/.test(String(form.tin_number).trim())) {
       errors.tin_number = "TIN number must contain numbers only.";
     }
-    if (!form.reference_number || !String(form.reference_number).trim()) {
+    const refNum = String(form.reference_number || "").trim();
+    if (!refNum) {
       errors.reference_number = "Reference number is required.";
-    } else if (!/^\d+$/.test(String(form.reference_number).trim())) {
-      errors.reference_number = "Reference number must contain numbers only.";
+    } else if (!/^\d{8}$/.test(refNum)) {
+      errors.reference_number = "Reference number must be exactly 8 digits.";
     }
 
     // Check government ID expiry date validity
@@ -4174,7 +4207,8 @@ const MoneyTransferNew = () => {
                 {...commonProps}
                 type="text"
                 inputMode="numeric"
-                pattern="[0-9]*"
+                pattern={isReferenceNumber ? "[0-9]{8}" : "[0-9]*"}
+                maxLength={isReferenceNumber ? 8 : undefined}
                 onChange={(e) => handleNumberInput(field.fieldname, e)}
                 onBeforeInput={handleNumberBeforeInput}
                 onPaste={(e) => handleNumberPaste(field.fieldname, e)}
@@ -4897,12 +4931,13 @@ const MoneyTransferNew = () => {
                         className="inp"
                         type="text"
                         inputMode="numeric"
-                        pattern="[0-9]*"
+                        pattern="[0-9]{8}"
+                        maxLength={8}
                         value={form.reference_number || ""}
                         onChange={(e) => handleNumberInput("reference_number", e)}
                         onBeforeInput={handleNumberBeforeInput}
                         onPaste={(e) => handleNumberPaste("reference_number", e)}
-                        placeholder="e.g. 1234567890"
+                        placeholder="e.g. 12345678"
                       />
                       {renderFieldError("reference_number")}
                     </label>
@@ -5609,8 +5644,8 @@ const MoneyTransferNew = () => {
                   onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToErrorField('amount')}
                   title="Jump to Transfer details"
                 >
-                  <span className={`dot ${form.amount && form.reference_number ? "" : "o"}`}>
-                    {(form.amount && form.reference_number) ? "✓" : ""}
+                  <span className={`dot ${form.amount && /^\d{8}$/.test(String(form.reference_number || "").trim()) ? "" : "o"}`}>
+                    {(form.amount && /^\d{8}$/.test(String(form.reference_number || "").trim())) ? "✓" : ""}
                   </span>
                   <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Transfer details</span>
                 </div>

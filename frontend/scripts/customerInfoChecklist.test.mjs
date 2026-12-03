@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  isExchangeTinRequired,
   isValidPastDob,
   validateCustomerChecklistInfo,
 } from "../src/utils/customerInfoChecklist.js";
@@ -159,11 +160,12 @@ test("validateCustomerChecklistInfo requires digits-only tin_number and valid ri
   );
 });
 
-test("validateCustomerChecklistInfo supports MoneyExchangeNew rules (optional phone, no TIN, 18+ DOB, 2-char names)", () => {
+test("validateCustomerChecklistInfo supports MoneyExchangeNew rules (optional phone, no TIN, 18+ DOB, 2-char names, OET required)", () => {
   const exchangeOptions = {
     referenceDate: REF_DATE,
     requirePhone: false,
     requireTin: false,
+    requireOet: true,
     minDobAgeYears: 18,
     minFirstNameLength: 2,
     minOptionalNameLength: 2,
@@ -179,12 +181,29 @@ test("validateCustomerChecklistInfo supports MoneyExchangeNew rules (optional ph
         phone_number: "",
         dob: "2008-12-02",
         tin_number: "",
+        oet_code: "1101",
         risk_level: "Medium",
         occupation: "",
       },
       exchangeOptions
     ),
     { isValid: true, firstInvalidField: null }
+  );
+
+  // Missing OET code fails when requireOet is enabled
+  assert.deepEqual(
+    validateCustomerChecklistInfo(
+      {
+        first_name: "Maria",
+        last_name: "Garcia",
+        phone_number: "",
+        dob: "2008-12-02",
+        oet_code: "",
+        risk_level: "Medium",
+      },
+      exchangeOptions
+    ),
+    { isValid: false, firstInvalidField: "oet_code" }
   );
 
   // Under 18 fails
@@ -238,10 +257,58 @@ test("validateCustomerChecklistInfo supports MoneyExchangeNew rules (optional ph
         last_name: "Garcia",
         phone_number: "123",
         dob: "1995-01-01",
+        oet_code: "1101",
         risk_level: "Low",
       },
       exchangeOptions
     ),
     { isValid: false, firstInvalidField: "phone_number" }
   );
+
+  // Unparsed invalid DOM phone text (e.g. "+" or "+679") fails even when phone_number value is empty
+  assert.deepEqual(
+    validateCustomerChecklistInfo(
+      {
+        first_name: "Maria",
+        last_name: "Garcia",
+        phone_number: "",
+        dob: "1995-01-01",
+        oet_code: "1101",
+        risk_level: "Low",
+      },
+      { ...exchangeOptions, hasInvalidPhoneInput: true }
+    ),
+    { isValid: false, firstInvalidField: "phone_number" }
+  );
+
+  // Provided non-digit TIN fails even when TIN is optional
+  assert.deepEqual(
+    validateCustomerChecklistInfo(
+      {
+        first_name: "Maria",
+        last_name: "Garcia",
+        phone_number: "",
+        dob: "1995-01-01",
+        tin_number: "ABC123",
+        risk_level: "Low",
+      },
+      exchangeOptions
+    ),
+    { isValid: false, firstInvalidField: "tin_number" }
+  );
+});
+
+test("isExchangeTinRequired enforces > FJD 5,000 for BUY and > FJD 2,000 for SELL", () => {
+  assert.equal(isExchangeTinRequired("BUY", 0), false);
+  assert.equal(isExchangeTinRequired("BUY", 5000), false);
+  assert.equal(isExchangeTinRequired("BUY", 5000.01), true);
+  assert.equal(isExchangeTinRequired("buy", 7500), true);
+
+  assert.equal(isExchangeTinRequired("SELL", 0), false);
+  assert.equal(isExchangeTinRequired("SELL", 2000), false);
+  assert.equal(isExchangeTinRequired("SELL", 2000.01), true);
+  assert.equal(isExchangeTinRequired("sell", 3500), true);
+
+  assert.equal(isExchangeTinRequired("", 10000), false);
+  assert.equal(isExchangeTinRequired("BUY", NaN), false);
 });

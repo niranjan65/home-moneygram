@@ -428,6 +428,7 @@ export const ReviewStep = ({
     '—';
 
   const dateOfBirth = formatDate(data.dateOfBirth || data.custom_date_of_birth);
+  const tinNumber = data.tinNumber || data.tin_number || '—';
 
   const idType = data.government_id || data.idType || '—';
   const idNumber = data.idNumber || data.id_number || '—';
@@ -584,8 +585,8 @@ export const ReviewStep = ({
                 value={`FJ$ ${fmt(fjdAmount)}`}
               />
               <SummaryInfoItem
-                label="Settlement Method"
-                value={isDealer ? 'Dealer Settlement' : (isCash ? 'Cash Counter' : 'Bank Deposit')}
+                label="Settlement Type"
+                value={isDealer ? 'Dealer Settlement' : 'Customer Settlement'}
               />
               {purpose ? (
                 <SummaryInfoItem
@@ -622,6 +623,12 @@ export const ReviewStep = ({
                 label="Date of Birth"
                 value={dateOfBirth}
               />
+              {!isDealer && (
+                <SummaryInfoItem
+                  label="TIN Number"
+                  value={tinNumber}
+                />
+              )}
               {location ? (
                 <SummaryInfoItem
                   label="Location / Destination"

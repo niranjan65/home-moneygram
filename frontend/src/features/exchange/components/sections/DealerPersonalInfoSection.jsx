@@ -10,6 +10,8 @@ import { useUser } from '../../../../context/UserContext';
 import { sessionAxios as axios } from '../../../../api/sessionClient.js';
 import { fetchNewCustomerId } from '../../api/customer';
 import {
+  sanitizeAlphanumericWithSpaces,
+  isAllowedAlphanumericWithSpaces,
   sanitizeLettersWithSpaces,
   isAllowedLettersWithSpaces,
   sanitizeDigitsOnly,
@@ -376,8 +378,32 @@ export const DealerPersonalInfoSection = ({
     }
   };
 
-  // Handle typing in the separate unified dealer searchbar
-  const handleSearchQueryChange = (val) => {
+  // Handle typing in the separate unified dealer searchbar (no special chars)
+  const handleSearchBeforeInput = (e) =>
+    handleSanitizedBeforeInput(e, isAllowedAlphanumericWithSpaces);
+
+  const handleSearchPaste = (e) => {
+    const pasted = e.clipboardData?.getData('text') || '';
+    const sanitized = sanitizeAlphanumericWithSpaces(pasted);
+    if (sanitized !== pasted) {
+      e.preventDefault();
+      const input = e.target;
+      const start = input.selectionStart ?? 0;
+      const end = input.selectionEnd ?? 0;
+      const current = input.value || '';
+      const updated = sanitizeAlphanumericWithSpaces(
+        current.slice(0, start) + sanitized + current.slice(end)
+      );
+      handleSearchQueryChange(updated);
+      const newCursorPos = start + sanitized.length;
+      requestAnimationFrame(() => {
+        input.setSelectionRange?.(newCursorPos, newCursorPos);
+      });
+    }
+  };
+
+  const handleSearchQueryChange = (rawVal) => {
+    const val = sanitizeAlphanumericWithSpaces(rawVal);
     const isCleared = !val || !val.trim();
     const hadSelectedDealer = Boolean(
       selectedDealer && (selectedDealer.name || selectedDealer.customer_id || selectedDealer.custom_customer_id)
@@ -695,6 +721,8 @@ export const DealerPersonalInfoSection = ({
                     searchDealers(searchQuery || '');
                   }
                 }}
+                onBeforeInput={handleSearchBeforeInput}
+                onPaste={handleSearchPaste}
                 onChange={(e) => handleSearchQueryChange(e.target.value)}
                 onKeyDown={handleKeyDown}
                 className={`${fieldCls(false)} pr-16 bg-surface`}

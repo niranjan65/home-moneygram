@@ -49,6 +49,7 @@ const MoneyExchangeNew = () => {
       email: '',
       country: '',
       city: '',
+      tinNumber: '',
       deliveryMethod: 'BANK_DEPOSIT',
       bankName: '',
       accountNumber: '',
@@ -89,12 +90,20 @@ const MoneyExchangeNew = () => {
   // Holds raw Files between DETAILS → REVIEW steps.
   const ticketFileRef = React.useRef(null);
   const customerImageFileRef = React.useRef(null);
+  const lastCustomerKeyRef = React.useRef(null);
 
   const [customerImageFile, setCustomerImageFile] = useState(null);
   const [customerImageUrl, setCustomerImageUrl] = useState(() => {
-    return sessionStorage.getItem('exchangeCustomerImageUrl') || '';
+    return !startNewExchange ? (sessionStorage.getItem('exchangeCustomerImageUrl') || '') : '';
   });
   const [customerFound, setCustomerFound] = useState(false);
+
+  const clearCustomerPhoto = useCallback(() => {
+    customerImageFileRef.current = null;
+    setCustomerImageFile(null);
+    setCustomerImageUrl('');
+    sessionStorage.removeItem('exchangeCustomerImageUrl');
+  }, []);
 
   useEffect(() => {
     if (customerImageUrl) {
@@ -105,12 +114,34 @@ const MoneyExchangeNew = () => {
   }, [customerImageUrl]);
 
   const handleCustomerChange = useCallback((custState) => {
-    if (custState.customerFound !== undefined) setCustomerFound(custState.customerFound);
-    // If teller has explicitly uploaded / captured a customer photo file, do not overwrite it
-    if (customerImageFileRef.current instanceof File) {
+    if (!custState) return;
+    if (custState.customerFound !== undefined) {
+      setCustomerFound(custState.customerFound);
+    }
+
+    const nextCustomerKey = custState.customer
+      ? (custState.customer.name || custState.customer.custom_customer_id || custState.customer.customer_id || null)
+      : null;
+    const customerChanged =
+      custState.customer !== undefined &&
+      nextCustomerKey !== lastCustomerKeyRef.current;
+
+    if (custState.customer !== undefined) {
+      lastCustomerKeyRef.current = nextCustomerKey;
+    }
+
+    const shouldForceReset = Boolean(
+      custState.resetPhoto ||
+      custState.customerFound === false ||
+      customerChanged
+    );
+
+    // If teller has explicitly uploaded / captured a customer photo file for the same customer, do not overwrite it
+    if (!shouldForceReset && customerImageFileRef.current instanceof File) {
       return;
     }
-    if (custState.imageUrl !== undefined) {
+
+    if (custState.imageUrl !== undefined || shouldForceReset) {
       const docUrl = custState.customer?.custom_government_document;
       const isDoc = docUrl && custState.imageUrl === docUrl;
       const nextUrl = isDoc ? '' : (custState.imageUrl || '');
@@ -122,7 +153,7 @@ const MoneyExchangeNew = () => {
 
   const [progressInfo, setProgressInfo] = useState({
     completedCount: 0,
-    totalCount: 9,
+    totalCount: 10,
     customerVerified: false,
     customerFirstInvalidField: 'first_name',
     amountDone: false,
@@ -146,6 +177,8 @@ const MoneyExchangeNew = () => {
         second_last_name_family_name: 'field-secondLastName',
         phone_number: 'field-phone_number',
         dob: 'field-dateOfBirth',
+        tin_number: 'field-tinNumber',
+        oet_code: 'field-oetCode',
         risk_level: 'field-riskLevel',
       };
       const targetId = customerFieldIdMap[fieldHint] || 'field-firstName';
@@ -341,12 +374,10 @@ const MoneyExchangeNew = () => {
   const clearExchangeForm = useCallback((newType) => {
     const targetType = newType || 'BUY';
     ticketFileRef.current = null;
-    customerImageFileRef.current = null;
-    setCustomerImageFile(null);
-    setCustomerImageUrl('');
+    lastCustomerKeyRef.current = null;
+    clearCustomerPhoto();
     setCustomerMode('new');
     setCustomerFound(false);
-    sessionStorage.removeItem('exchangeCustomerImageUrl');
     sessionStorage.removeItem('exchangeCurrentStep');
     sessionStorage.removeItem('exchangeReceiverInfo');
     sessionStorage.removeItem('exchangeSummary');
@@ -362,6 +393,7 @@ const MoneyExchangeNew = () => {
       email: '',
       country: '',
       city: '',
+      tinNumber: '',
       deliveryMethod: 'BANK_DEPOSIT',
       bankName: '',
       accountNumber: '',
@@ -383,7 +415,7 @@ const MoneyExchangeNew = () => {
     setApiResponseDoc(null);
     setCurrentStep(Step.DETAILS);
     setFormKey(prev => prev + 1);
-  }, []);
+  }, [clearCustomerPhoto]);
 
   const prevExchangeTypeRef = React.useRef(requestedExchangeType || 'BUY');
   useEffect(() => {
@@ -777,30 +809,34 @@ const MoneyExchangeNew = () => {
       const txId = createdDoc?.name || `#TRX-${Math.floor(100000 + Math.random() * 900000)}`;
       setTransactionId(txId);
 
+      // Clear customer photo once the exchange is completed
+      lastCustomerKeyRef.current = null;
+      clearCustomerPhoto();
+      setCustomerFound(false);
+
       setCurrentStep(Step.PAYMENT);
 
     } catch (error) {
       console.error("API Error:", error);
       alert("Something went wrong while creating exchange: " + (error?.message || error));
     }
-  }, [transferPayload, senderInfo.email, summary, transferPayload?.receiverDenominationRows, loginUser]);
+  }, [transferPayload, senderInfo.email, summary, transferPayload?.receiverDenominationRows, loginUser, clearCustomerPhoto]);
 
 
 
   const handleDashboard = useCallback(() => {
     ticketFileRef.current = null;
-    customerImageFileRef.current = null;
-    setCustomerImageFile(null);
-    setCustomerImageUrl('');
+    lastCustomerKeyRef.current = null;
+    clearCustomerPhoto();
     setCustomerMode('new');
     setCustomerFound(false);
-    sessionStorage.removeItem('exchangeCustomerImageUrl');
     // Reset receiver info
     setReceiverInfo({
       firstName: '',
       lastName: '',
       country: '',
       city: '',
+      tinNumber: '',
       deliveryMethod: 'BANK_DEPOSIT',
       bankName: '',
       accountNumber: '',
@@ -836,7 +872,7 @@ const MoneyExchangeNew = () => {
     sessionStorage.removeItem('exchangeInvoiceData');
     setFormKey(prev => prev + 1);
 
-  }, []);
+  }, [clearCustomerPhoto]);
 
   const handleDownloadReceipt = useCallback(() => {
     // TODO: generate PDF receipt
@@ -1182,13 +1218,13 @@ const MoneyExchangeNew = () => {
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--text-label)", marginBottom: "8px" }}>
                       <strong>Ready to submit</strong>
                       <span style={{ color: "#4A5160" }}>
-                        {progressInfo.completedCount || 0} of {progressInfo.totalCount || 9}
+                        {progressInfo.completedCount || 0} of {progressInfo.totalCount || 10}
                       </span>
                     </div>
                     <div style={{ height: "8px", borderRadius: "8px", background: "#E3E6EB", marginBottom: "12px", overflow: "hidden" }}>
                       <div
                         style={{
-                          width: `${Math.min(100, Math.round(((progressInfo.completedCount || 0) / (progressInfo.totalCount || 9)) * 100))}%`,
+                          width: `${Math.min(100, Math.round(((progressInfo.completedCount || 0) / (progressInfo.totalCount || 10)) * 100))}%`,
                           height: "8px",
                           borderRadius: "8px",
                           background: "#0B7A44",
@@ -1259,7 +1295,7 @@ const MoneyExchangeNew = () => {
                       <span className={`dot ${customerImageUrl || customerImageFile ? "" : "o"}`}>
                         {customerImageUrl || customerImageFile ? "✓" : ""}
                       </span>
-                      <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Customer photo</span>
+                      <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Customer photo (optional)</span>
                     </div>
                   </div>
                 </aside>

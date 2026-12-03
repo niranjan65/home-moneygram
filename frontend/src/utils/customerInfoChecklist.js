@@ -3,6 +3,23 @@ import { validatePhoneNumber } from "./phoneValidation.js";
 
 const VALID_RISK_LEVELS = new Set(["Low", "Medium", "High"]);
 
+export const EXCHANGE_TIN_THRESHOLDS_FJD = {
+  BUY: 5000,
+  SELL: 2000,
+};
+
+/**
+ * Returns true when TIN is mandatory for a currency exchange transaction:
+ * BUY (receiving) above FJD 5,000, or SELL (sending) above FJD 2,000.
+ */
+export function isExchangeTinRequired(exchangeType, fjdAmount) {
+  const type = String(exchangeType || "").trim().toUpperCase();
+  const threshold = EXCHANGE_TIN_THRESHOLDS_FJD[type];
+  if (threshold === undefined) return false;
+  const numericAmount = Number(fjdAmount || 0);
+  return Number.isFinite(numericAmount) && numericAmount > threshold;
+}
+
 const formatLocalYmd = (date) => {
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, "0");
@@ -91,7 +108,9 @@ export function validateCustomerChecklistInfo(
     phoneCountry = "FJ",
     referenceDate = new Date(),
     requirePhone = true,
+    hasInvalidPhoneInput = false,
     requireTin = true,
+    requireOet = false,
     minDobAgeYears = 0,
     minFirstNameLength = 1,
     minOptionalNameLength = 1,
@@ -129,7 +148,7 @@ export function validateCustomerChecklistInfo(
     country: phoneCountry,
     required: requirePhone,
   });
-  if (!phoneCheck.isValid) {
+  if (hasInvalidPhoneInput || !phoneCheck.isValid) {
     return { isValid: false, firstInvalidField: "phone_number" };
   }
 
@@ -137,10 +156,15 @@ export function validateCustomerChecklistInfo(
     return { isValid: false, firstInvalidField: "dob" };
   }
 
-  if (requireTin) {
-    const tinNumber = String(form?.tin_number || "").trim();
-    if (!tinNumber || !/^\d+$/.test(tinNumber)) {
-      return { isValid: false, firstInvalidField: "tin_number" };
+  const tinNumber = String(form?.tin_number || "").trim();
+  if ((requireTin && !tinNumber) || (tinNumber && !/^\d+$/.test(tinNumber))) {
+    return { isValid: false, firstInvalidField: "tin_number" };
+  }
+
+  if (requireOet) {
+    const oetCode = String(form?.oet_code || "").trim();
+    if (!oetCode) {
+      return { isValid: false, firstInvalidField: "oet_code" };
     }
   }
 

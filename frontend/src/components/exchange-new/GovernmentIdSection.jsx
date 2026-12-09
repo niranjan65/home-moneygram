@@ -255,6 +255,7 @@ export const GovernmentIdSection = ({
       setValue("email", "");
       setValue("phone_number", "");
       setValue("phoneNumber", "");
+      clearErrors("phone_number");
       setPhoneCountry("FJ");
       phoneInvalidRef.current = false;
       onPhoneCountryChange?.("FJ");
@@ -304,6 +305,7 @@ export const GovernmentIdSection = ({
     },
     [
       setValue,
+      clearErrors,
       removeFile,
       loginUser,
       onCustomerChange,
@@ -977,6 +979,9 @@ export const GovernmentIdSection = ({
       shouldValidate: true,
       shouldDirty: true,
     });
+    if (!val || validatePhoneNumber(val, { country: phoneCountry }).isValid) {
+      clearErrors("phone_number");
+    }
     return val;
   };
 
@@ -1033,6 +1038,9 @@ export const GovernmentIdSection = ({
       shouldValidate: true,
       shouldDirty: true,
     });
+    if (!chosenPhone || validatePhoneNumber(chosenPhone, { country: phoneCountry }).isValid) {
+      clearErrors("phone_number");
+    }
     setValue("dateOfBirth", c.custom_date_of_birth || "", {
       shouldValidate: true,
       shouldDirty: true,
@@ -1621,12 +1629,15 @@ export const GovernmentIdSection = ({
                         onPhoneCountryChange?.(nextCountry);
                       }
                     }}
-                    onChange={(nextValue) => {
+                    onChange={(nextValue, nextValidation) => {
                       field.onChange(nextValue);
                       setValue("phoneNumber", nextValue, {
                         shouldValidate: false,
                         shouldDirty: true,
                       });
+                      if (nextValidation?.isValid || !nextValidation?.hasValue) {
+                        clearErrors("phone_number");
+                      }
                     }}
                     onBlur={field.onBlur}
                   />

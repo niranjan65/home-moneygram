@@ -63,6 +63,10 @@ export const TransferSuccessNew = ({
     return Boolean(apiDoc?.invoice || apiDoc?.sales_invoice_number || apiDoc?.purchase_invoice_number);
   });
 
+  const [companyDetails, setCompanyDetails] = useState({ address: '', phone: '' });
+  const [companyDetailsLoading, setCompanyDetailsLoading] = useState(true);
+  const [companyDetailsError, setCompanyDetailsError] = useState('');
+
   const [isCancelling, setIsCancelling] = useState(false);
   const [isCancelled, setIsCancelled] = useState(() => {
     const saved = sessionStorage.getItem('exchangeInvoiceData');
@@ -128,6 +132,80 @@ export const TransferSuccessNew = ({
     ...(invoiceData || {}),
     customer_name: data?.selectedCustomer?.custom_full_name || (data?.firstName + data?.lastName) || ""
   };
+  const companyName = String(finalData?.company || '').trim();
+  const invoiceCompanyAddress = invoiceData?.company_address || apiDoc?.company_address || '';
+
+  useEffect(() => {
+    let active = true;
+
+    const fetchCompanyDetails = async () => {
+      if (!companyName) {
+        setCompanyDetailsLoading(false);
+        setCompanyDetailsError('The transaction does not include a company.');
+        return;
+      }
+
+      setCompanyDetailsLoading(true);
+      setCompanyDetailsError('');
+
+      try {
+        const companyResponse = await axios.get(
+          `/api/resource/Company/${encodeURIComponent(companyName)}`
+        );
+        const companyDoc = companyResponse.data?.data;
+        if (!companyDoc) {
+          throw new Error(`Company "${companyName}" was not returned by the server.`);
+        }
+
+        let addressName = invoiceCompanyAddress;
+        if (!addressName) {
+          const addressResponse = await axios.get(
+            '/api/method/erpnext.setup.doctype.company.company.get_default_company_address',
+            { params: { name: companyName } }
+          );
+          addressName = addressResponse.data?.message || '';
+        }
+
+        let address = '';
+        if (addressName) {
+          const addressResponse = await axios.get(
+            `/api/resource/Address/${encodeURIComponent(addressName)}`
+          );
+          const addressDoc = addressResponse.data?.data;
+          if (!addressDoc) {
+            throw new Error(`Address "${addressName}" was not returned by the server.`);
+          }
+          address = [
+            addressDoc.address_line1,
+            addressDoc.address_line2,
+            addressDoc.city,
+            addressDoc.state,
+            addressDoc.pincode,
+            addressDoc.country,
+          ].filter(Boolean).join(', ');
+        }
+
+        if (active) {
+          setCompanyDetails({
+            address,
+            phone: companyDoc.phone_no || '',
+          });
+        }
+      } catch (error) {
+        console.error('Unable to load company details for printing:', error);
+        if (active) {
+          setCompanyDetailsError('Company address and phone could not be loaded.');
+        }
+      } finally {
+        if (active) setCompanyDetailsLoading(false);
+      }
+    };
+
+    fetchCompanyDetails();
+    return () => {
+      active = false;
+    };
+  }, [companyName, invoiceCompanyAddress]);
 
   const exchangeType = (
     finalData?.exchangeType ||
@@ -914,6 +992,7 @@ export const TransferSuccessNew = ({
                   type="button"
                   className="btn ghost"
                   onClick={() => printInvoice(finalData)}
+                  disabled={companyDetailsLoading || Boolean(companyDetailsError)}
                   style={{
                     height: '84px',
                     padding: '0 8px',
@@ -935,6 +1014,7 @@ export const TransferSuccessNew = ({
                   type="button"
                   className="btn ghost"
                   onClick={() => downloadPDF(finalData)}
+                  disabled={companyDetailsLoading || Boolean(companyDetailsError)}
                   style={{
                     height: '84px',
                     padding: '0 8px',
@@ -955,7 +1035,14 @@ export const TransferSuccessNew = ({
                 <button
                   type="button"
                   className="btn ghost"
-                  onClick={() => printThermalReceipt({ ...finalData, exchange_rate: exchangeRate, you_send_currency_type: senderCurrency }, exchange)}
+                  onClick={() => printThermalReceipt({
+                    ...finalData,
+                    exchange_rate: exchangeRate,
+                    you_send_currency_type: senderCurrency,
+                    company_address: companyDetails.address,
+                    company_phone: companyDetails.phone,
+                  }, exchange)}
+                  disabled={companyDetailsLoading || Boolean(companyDetailsError)}
                   style={{
                     height: '84px',
                     padding: '0 8px',
@@ -973,6 +1060,16 @@ export const TransferSuccessNew = ({
                   Thermal print
                 </button>
               </div>
+              {companyDetailsLoading ? (
+                <p style={{ color: 'var(--color-muted)', fontSize: '13px', marginTop: '12px' }}>
+                  Loading company print details...
+                </p>
+              ) : null}
+              {companyDetailsError ? (
+                <p role="alert" style={{ color: 'var(--color-danger-fg)', fontSize: '13px', marginTop: '12px' }}>
+                  {companyDetailsError}
+                </p>
+              ) : null}
 
               <button
                 type="button"
@@ -1026,6 +1123,8 @@ export const TransferSuccessNew = ({
               exchange_rate: exchangeRate,
               you_send_currency_type: senderCurrency,
               they_receive_currency_type: receiverCurrency,
+              company_address_display: companyDetails.address,
+              company_phone: companyDetails.phone,
               docstatus: isCancelled ? 2 : 1,
             }}
           />

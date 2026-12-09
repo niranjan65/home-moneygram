@@ -32,8 +32,6 @@ export const ThermalReceipt = ({ invoiceData = {}, exchange = {} }) => {
     [invoiceData?.firstName, invoiceData?.lastName].filter(Boolean).join(' ') ||
     invoiceData?.customer_id ||
     '—';
-  const status = invoiceData?.docstatus === 2 ? 'Cancelled' : 'Paid';
-
   const rows = (invoiceData?.items ?? []).map(item => ({
     label: item.item_name ?? item.item_code ?? '—',
     qty: item.qty ?? 1,
@@ -135,15 +133,6 @@ export const ThermalReceipt = ({ invoiceData = {}, exchange = {} }) => {
           letter-spacing: 4px;
           line-height: 1;
         }
-        .r-status {
-          display: inline-block;
-          border: 1.5px solid #000;
-          padding: 1px 8px;
-          font-size: 11px;
-          letter-spacing: 0.1em;
-          text-transform: uppercase;
-        }
-
         /* ── Print styles ── */
         @media print {
           body * { visibility: hidden !important; }
@@ -189,12 +178,6 @@ export const ThermalReceipt = ({ invoiceData = {}, exchange = {} }) => {
           <span className="label">SALE REF:</span>
           <span className="value r-bold">{txnId}</span>
         </div>
-        <div className="r-row">
-          <span className="label">STATUSyy:</span>
-          <span className="value"><span className="r-status">{status}</span></span>
-          <span className="value"><span className="r-status">ppp{invoiceData?.docstatus}</span></span>
-        </div>
-
         <hr className="r-divider" />
 
         {/* Customer */}
@@ -297,6 +280,13 @@ export const ThermalReceipt = ({ invoiceData = {}, exchange = {} }) => {
 // Replace your existing printInvoice with this one:
 
 export const printThermalReceipt = (invoiceData, exchange) => {
+  const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[char]);
   const customerId = (
     invoiceData?.customer_id ||
     invoiceData?.custom_customer_id ||
@@ -322,6 +312,8 @@ export const printThermalReceipt = (invoiceData, exchange) => {
     || invoiceData?.customer_name || 'Customer';
 
   const localCcy = invoiceData?.currency || 'FJD';
+  const companyAddress = escapeHtml(invoiceData?.company_address);
+  const companyPhone = escapeHtml(invoiceData?.company_phone);
   const printWindow = window.open('', '_blank', 'width=400,height=700');
   if (!printWindow) {
     alert('Please allow popups to print the thermal receipt.');
@@ -361,8 +353,6 @@ export const printThermalReceipt = (invoiceData, exchange) => {
           .r-xl { font-size: 20px; font-weight: 700; letter-spacing: 0.05em; }
           .r-small { font-size: 10px; line-height: 1.6; color: #333; }
           .r-barcode { font-family: 'Libre Barcode 39', 'Courier New', monospace; font-size: 36px; letter-spacing: 4px; line-height: 1; }
-          .r-status { display: inline-block; border: 1.5px solid #000; padding: 1px 8px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; }
-
           @media print {
             body { background: white; padding: 0; }
             @page { size: 80mm auto; margin: 0; }
@@ -374,8 +364,8 @@ export const printThermalReceipt = (invoiceData, exchange) => {
           <!-- header -->
           <div class="r-center" style="margin-bottom:12px">
             <div class="r-bold" style="font-size:14px;letter-spacing:0.1em;text-transform:uppercase">${invoiceData?.company ?? 'MH MONEY EXPRESS'}</div>
-            <div class="r-small" style="margin-top:3px">${invoiceData?.company_address ?? '123 Main Street, Suva, Fiji'}</div>
-            <div class="r-small">TEL: ${invoiceData?.company_phone ?? '+679 000 0000'}</div>
+            ${companyAddress ? `<div class="r-small" style="margin-top:3px">${companyAddress}</div>` : ''}
+            ${companyPhone ? `<div class="r-small">TEL: ${companyPhone}</div>` : ''}
           </div>
           <hr class="r-divider-solid" />
           <div class="r-center r-bold r-heading" style="margin-bottom:8px">*** REMITTANCE RECEIPT ***</div>
@@ -383,8 +373,6 @@ export const printThermalReceipt = (invoiceData, exchange) => {
           <div class="r-row"><span class="label">DATE:</span><span class="value">${invoiceData?.posting_date ?? '—'}</span></div>
           <div class="r-row"><span class="label">TIME:</span><span class="value">${(invoiceData?.posting_time ?? '').split('.')[0] || '—'}</span></div>
           <div class="r-row"><span class="label">SALE REF:</span><span class="value r-bold">${invoiceData?.name ?? '—'}</span></div>
-          <div class="r-row"><span class="label">STATUS:</span><span class="value"><span class="r-status">${invoiceData?.docstatus === 2 ? 'Cancelled' : 'Paid'}</span></span></div>
-
           <hr class="r-divider" />
           <div class="r-row"><span class="label">${(invoiceData?.isDealer || invoiceData?.doctype === 'Currency Exchange for Dealer') ? 'DEALER:' : 'CUSTOMER:'}</span><span class="value r-bold">${customer}</span></div>
           <hr class="r-divider" />
@@ -447,7 +435,7 @@ export const printThermalReceipt = (invoiceData, exchange) => {
             <div style="margin-top:14px" class="r-small">
               THANK YOU FOR CHOOSING<br>
               <span class="r-bold">${invoiceData?.company ?? 'MH MONEY EXPRESS'}</span><br>
-              Customer support: ${invoiceData?.company_phone ?? '+679 229 5700'}
+              ${companyPhone ? `Customer support: ${companyPhone}` : ''}
             </div>
             <!-- <div style="margin-top:16px" class="r-small">
               *** AUTHORISED SIGNATORY ***<br><br>

@@ -694,7 +694,7 @@ export const ReceiverForm = ({
       customerFirstInvalidField: customerChecklist.firstInvalidField,
       amountDone: Boolean(Number(sendAmount || 0) > 0 && effectiveRate),
       complianceDone: Boolean(watchedValues.rbf_purpose && !hasMissingComplianceDocs),
-      docsDone: Boolean(documentRows?.length > 0 && !hasExpiredId),
+      docsDone: Boolean(documentRows?.length > 0),
       fjdTotal: Number(exchangeType === 'BUY' ? fjdSendAmount || 0 : exchangePreview?.rawAmount || 0),
     };
 
@@ -754,12 +754,6 @@ export const ReceiverForm = ({
   };
 
   const onSubmit = async (data) => {
-    if (hasExpiredId) {
-      methods.setError('id_expiry_date', { type: 'manual', message: `Cannot proceed: Customer ID expired on ${idExpiryStatus.formattedDate} (${idExpiryStatus.daysExpired} days ago). Expired IDs cannot be accepted.` });
-      scrollToErrorField('id_expiry_date');
-      return;
-    }
-
     if (!data.rbf_purpose?.trim()) {
       methods.setError('rbf_purpose', { type: 'required', message: 'Please select a purpose of transaction.' });
       scrollToErrorField('compliance');
@@ -1140,7 +1134,7 @@ export const ReceiverForm = ({
             <h2 className="h">
               <span className="n">1</span>
               Currency and amount
-              <span className="ml-auto shrink-0 rounded-full border border-brand-600/20 bg-danger-bg px-3 py-1 text-xs font-semibold text-brand-600">
+              <span className="ml-4 shrink-0 rounded-full border border-brand-600/20 bg-danger-bg px-3 py-1 text-xs font-semibold text-brand-600">
                 {exchangeType === 'BUY' ? 'Buy Forex' : 'Sell Forex'}
               </span>
             </h2>
@@ -1368,13 +1362,13 @@ export const ReceiverForm = ({
             />
           </div>
 
-          {/* Alert banners if blocked */}
+          {/* Expiry and compliance warnings */}
           {hasExpiredId && (
             <div style={{ margin: "20px 28px 0" }} className="flex items-start gap-3 px-4 py-3.5 rounded-xl border border-danger-border bg-danger-bg text-danger-fg">
               <BanIcon className="text-base" />
               <div>
-                <p className="font-bold text-label text-danger-fg">Submission Blocked — Customer ID Expired</p>
-                <p className="text-body text-danger-fg mt-0.5">Customer ID expired on <strong>{idExpiryStatus.formattedDate}</strong> ({idExpiryStatus.daysExpired} days ago). An unexpired ID must be provided to proceed.</p>
+                <p className="font-bold text-label text-danger-fg">Expired Customer ID</p>
+                <p className="text-body text-danger-fg mt-0.5">Customer ID expired on <strong>{idExpiryStatus.formattedDate}</strong> ({idExpiryStatus.daysExpired} days ago). Review the document and follow applicable procedures before proceeding.</p>
               </div>
             </div>
           )}
@@ -1401,7 +1395,7 @@ export const ReceiverForm = ({
 
             <button
               type="submit"
-              disabled={!requiredFieldsInfo.isAllComplete || ratesLoading || uploadLoading || stockLoading || hasMissingComplianceDocs || hasExpiredId || (!ratesLoading && availableCurrencies?.length === 0)}
+              disabled={!requiredFieldsInfo.isAllComplete || ratesLoading || uploadLoading || stockLoading || hasMissingComplianceDocs || (!ratesLoading && availableCurrencies?.length === 0)}
               className="btn"
               style={{ padding: "0 40px" }}
             >
@@ -1409,13 +1403,11 @@ export const ReceiverForm = ({
                 ? 'Checking stock…'
                 : uploadLoading
                   ? 'Uploading...'
-                  : hasExpiredId
-                    ? 'Expired ID'
-                    : hasMissingComplianceDocs
-                      ? `Missing Docs (${missingComplianceDocs.length})`
-                      : !requiredFieldsInfo.isAllComplete
-                        ? `Continue (${requiredFieldsInfo.completedCount}/${requiredFieldsInfo.totalCount})`
-                        : `Continue to review · FJD ${Number(exchangeType === 'BUY' ? fjdSendAmount || 0 : exchangePreview?.rawAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                  : hasMissingComplianceDocs
+                    ? `Missing Docs (${missingComplianceDocs.length})`
+                    : !requiredFieldsInfo.isAllComplete
+                      ? `Continue (${requiredFieldsInfo.completedCount}/${requiredFieldsInfo.totalCount})`
+                      : `Continue to review · FJD ${Number(exchangeType === 'BUY' ? fjdSendAmount || 0 : exchangePreview?.rawAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
               }
             </button>
           </div>

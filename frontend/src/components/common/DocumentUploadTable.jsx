@@ -318,12 +318,6 @@ export default function DocumentUploadTable({
       return;
     }
 
-    const expiryStatus = getIdExpiryStatus(expiryDate);
-    if (expiryStatus.isExpired) {
-      setWarning('Expired documents cannot be added. Please provide a valid document.');
-      return;
-    }
-
     setIsSubmitting(true);
     setWarning('');
 
@@ -376,8 +370,7 @@ export default function DocumentUploadTable({
   const isDocNumberRequired = activePill.requiresDocNum;
   const isFormValid =
     Boolean(uploadFile) &&
-    (!isDocNumberRequired || Boolean(documentNumber.trim())) &&
-    !uploadExpiryStatus.isExpired;
+    (!isDocNumberRequired || Boolean(documentNumber.trim()));
 
   // File size / type formatted for filled state
   const getFileMeta = () => {
@@ -874,7 +867,7 @@ export default function DocumentUploadTable({
                         )}
                       </div>
                     ) : (
-                      <div className="doc-help">Expired documents cannot be added</div>
+                      <div className="doc-help">Expiry date is optional</div>
                     )}
                   </label>
 
@@ -1199,7 +1192,7 @@ export default function DocumentUploadTable({
               <span className="doc-help" style={{ margin: 0, flex: 1 }}>
                 {uploadExpiryStatus.isExpired ? (
                   <span style={{ color: 'var(--color-danger-fg)', fontWeight: 600 }}>
-                    ⚠️ Expired documents cannot be added
+                    ⚠️ Expired document will be flagged for review
                   </span>
                 ) : isFormValid ? (
                   <span style={{ color: 'var(--color-success-fg)', fontWeight: 600 }}>

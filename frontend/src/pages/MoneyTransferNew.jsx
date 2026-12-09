@@ -2896,13 +2896,6 @@ const MoneyTransferNew = () => {
       return;
     }
 
-    if (idExpiryStatus.isExpired) {
-      const msg = `Cannot submit transaction: customer government ID expired on ${idExpiryStatus.formattedDate}.`;
-      setSubmitError(msg);
-      scrollToErrorField("id_expiry_date");
-      return;
-    }
-
     if (hasMissingComplianceDocs) {
       const docList = missingComplianceDocs.join(", ");
       const msg = `Cannot submit transaction: missing required compliance documents (${docList}). Please attach them in the Compliance section.`;
@@ -3870,12 +3863,6 @@ const MoneyTransferNew = () => {
     } else if (documentRows.some((row) => !row.document_type?.trim() || !(row.attachment instanceof File || (typeof row.attachment === "string" && row.attachment.trim())))) {
       errors.documents = "Each document row needs a document type and a valid attachment. Reselect files lost after a page refresh.";
     }
-    const expiredDoc = documentRows.find((row) => row.expiry_date && getIdExpiryStatus(row.expiry_date).isExpired);
-    if (expiredDoc) {
-      const expStatus = getIdExpiryStatus(expiredDoc.expiry_date);
-      errors.documents = `Attached ${expiredDoc.document_type || "ID"} expired on ${expStatus.formattedDate} (${expStatus.daysExpired} days ago). Expired IDs cannot be accepted for money transfers.`;
-    }
-
     usableFields.forEach((field) => {
       if (
         field.fieldtype === "Section Break" ||
@@ -3957,15 +3944,6 @@ const MoneyTransferNew = () => {
       errors.reference_number = "Reference number is required.";
     } else if (!/^\d{8}$/.test(refNum)) {
       errors.reference_number = "Reference number must be exactly 8 digits.";
-    }
-
-    // Check government ID expiry date validity
-    const idExpiryVal = form.id_expiry_date || form.custom_id_expiry_date;
-    if (idExpiryVal) {
-      const expStatus = getIdExpiryStatus(idExpiryVal);
-      if (expStatus.isExpired) {
-        errors.id_expiry_date = `Customer ID expired on ${expStatus.formattedDate} (${expStatus.daysExpired} days ago). Expired IDs cannot be accepted for money transfers.`;
-      }
     }
 
     const denominationsEnabled =
@@ -4446,10 +4424,10 @@ const MoneyTransferNew = () => {
                 <span className="text-lg leading-none shrink-0 text-danger">🚫</span>
                 <div className="min-w-0">
                   <div className="font-bold text-danger text-label">
-                    Expired Identification Flagged
+                    Expired Identification Document
                   </div>
                   <p className="mt-0.5 text-label text-danger leading-relaxed">
-                    This ID expired on <strong className="underline">{fieldExpiryStatus.formattedDate}</strong> ({fieldExpiryStatus.daysExpired} {fieldExpiryStatus.daysExpired === 1 ? "day" : "days"} ago). Current AML and KYC compliance regulations prohibit processing money transfers with expired identity credentials.
+                    This ID expired on <strong className="underline">{fieldExpiryStatus.formattedDate}</strong> ({fieldExpiryStatus.daysExpired} {fieldExpiryStatus.daysExpired === 1 ? "day" : "days"} ago). Review the document and follow applicable procedures before proceeding.
                   </p>
                 </div>
               </div>
@@ -5550,7 +5528,7 @@ const MoneyTransferNew = () => {
                   <button
                     type="button"
                     onClick={handleSubmit}
-                    disabled={!requiredFieldsInfo.isAllComplete || idExpiryStatus.isExpired || hasMissingComplianceDocs || isSubmitting || stockLoading || isFormLocked}
+                    disabled={!requiredFieldsInfo.isAllComplete || hasMissingComplianceDocs || isSubmitting || stockLoading || isFormLocked}
                     className="btn"
                     style={{ padding: "0 40px" }}
                   >

@@ -147,7 +147,6 @@ export const InvoiceDocument = ({ invoiceData }) => {
   const contactMobile = d.contact_mobile || d.mobile_no || d.phone || d.mobile || '';
   const dob = d.dob || d.custom_date_of_birth || '';
 
-  const txnStatus = invoiceData?.docstatus === 2 ? 'Cancelled' : (d.status || 'Paid');
   const remarks = d.remarks || d.custom_remarks || '';
   const inWords = d.in_words;
 
@@ -175,8 +174,7 @@ export const InvoiceDocument = ({ invoiceData }) => {
   const roundedTotal = d.rounded_total ?? grandTotal;
   const outstandingAmount = d.outstanding_amount ?? roundedTotal;
 
-  const isUnpaid = txnStatus?.toLowerCase() === 'unpaid';
-  const isCancelled = txnStatus?.toLowerCase() === 'cancelled';
+  const isCancelled = invoiceData?.docstatus === 2 || String(d.status || '').toLowerCase() === 'cancelled';
 
   const exRate =
     d.exchange_rate ??
@@ -231,12 +229,16 @@ export const InvoiceDocument = ({ invoiceData }) => {
               {company}
             </h1>
           </div>
+          <div className="text-xs text-slate-600">
+            {d.company_address_display ? <div>{d.company_address_display}</div> : null}
+            {d.company_phone ? <div>Phone: {d.company_phone}</div> : null}
+          </div>
         </div>
 
         {/* Right: Invoice meta */}
         <div className="text-right">
           <h2 className={`text-2xl font-black mb-2 uppercase tracking-widest ${isCancelled ? 'text-red-600' : 'text-blue-600'}`}>
-            {d.supplier ? 'Purchase Invoice' : 'Sales Invoice'}
+            Invoice
           </h2>
           <div className="space-y-1 text-xs">
             <div className="flex justify-end items-baseline gap-2">
@@ -263,7 +265,7 @@ export const InvoiceDocument = ({ invoiceData }) => {
         </div>
       </div>
 
-      {/* ── Customer & Status Grid ──────────────────────────────────────────── */}
+      {/* ── Customer & Details Grid ─────────────────────────────────────────── */}
       <div className="grid grid-cols-2 gap-4 mb-4">
         {/* Customer info card */}
         <div className="bg-slate-50 p-3.5 rounded-lg border border-slate-100 flex flex-col justify-between">
@@ -302,32 +304,13 @@ export const InvoiceDocument = ({ invoiceData }) => {
           </div>
         </div>
 
-        {/* Status panel & Remarks */}
+        {/* Currency and Remarks */}
         <div className="flex flex-col gap-2.5">
-          {/* Top Badges Bar */}
+          {/* Currency */}
           <div className={`flex items-center justify-around p-2.5 rounded-lg border ${isCancelled ? 'bg-red-50/70 border-red-100' : 'bg-blue-50/70 border-blue-100'}`}>
             <div className="text-center px-2">
               <p className="text-[10px] uppercase font-bold text-slate-500 mb-0.5">Currency</p>
               <p className="font-bold text-xs text-slate-900">{currency}</p>
-            </div>
-            {exchangeRateText && (
-              <>
-                <div className="h-6 w-px bg-slate-200" />
-                <div className="text-center px-2">
-                  <p className="text-[10px] uppercase font-bold text-slate-500 mb-0.5">Exchange Rate</p>
-                  <p className="font-bold text-xs text-blue-700 font-mono">{exchangeRateText}</p>
-                </div>
-              </>
-            )}
-            <div className="h-6 w-px bg-slate-200" />
-            <div className="text-center px-2">
-              <p className="text-[10px] uppercase font-bold text-slate-500 mb-0.5">Status</p>
-              <span className={`inline-block px-2.5 py-0.5 text-[10px] font-bold rounded-full uppercase ${isCancelled ? 'bg-red-100 text-red-600' :
-                isUnpaid ? 'bg-yellow-100 text-yellow-600' :
-                  'bg-green-100 text-green-700'
-                }`}>
-                {txnStatus}
-              </span>
             </div>
           </div>
 

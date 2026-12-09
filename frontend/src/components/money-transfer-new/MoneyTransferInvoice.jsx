@@ -184,7 +184,6 @@ export const MoneyTransferInvoiceDocument = ({ invoiceData }) => {
   // Transaction type: Send / Receive
   const transactionType = (d.transfer_type || d.transaction_type || 'Send').toUpperCase();
 
-  const txnStatus = invoiceData?.docstatus === 2 ? 'Cancelled' : (d.status || 'Paid');
   const remarks = d.remarks || d.custom_remarks || '';
   const inWords = d.in_words;
 
@@ -215,8 +214,7 @@ export const MoneyTransferInvoiceDocument = ({ invoiceData }) => {
   const grandTotal = d.grand_total ?? d.amount ?? 0;
   const roundedTotal = d.rounded_total ?? grandTotal;
 
-  const isCancelled = txnStatus?.toLowerCase() === 'cancelled';
-  const isUnpaid = txnStatus?.toLowerCase() === 'unpaid';
+  const isCancelled = invoiceData?.docstatus === 2 || String(d.status || '').toLowerCase() === 'cancelled';
 
   return (
     <div id="invoice-print-area" className="bg-white font-sans text-slate-900 w-full p-6 print:p-4" style={{ fontSize: '12px' }}>
@@ -249,7 +247,7 @@ export const MoneyTransferInvoiceDocument = ({ invoiceData }) => {
         {/* Right: Invoice meta */}
         <div className="text-right">
           <h2 className={`text-2xl font-black mb-2 uppercase tracking-widest ${isCancelled ? 'text-red-600' : 'text-blue-600'}`}>
-            Sales Invoice
+            Invoice
           </h2>
           <div className="space-y-1 text-xs">
             <div className="flex justify-end items-baseline gap-2">
@@ -270,7 +268,7 @@ export const MoneyTransferInvoiceDocument = ({ invoiceData }) => {
         </div>
       </div>
 
-      {/* ── Customer & Status Grid ──────────────────────────────────────────── */}
+      {/* ── Customer & Details Grid ─────────────────────────────────────────── */}
       <div className="grid grid-cols-2 gap-4 mb-4">
         {/* Customer info card */}
         <div className="bg-slate-50 p-3.5 rounded-lg border border-slate-100 flex flex-col justify-between">
@@ -313,9 +311,9 @@ export const MoneyTransferInvoiceDocument = ({ invoiceData }) => {
           </div>
         </div>
 
-        {/* Status panel & Remarks */}
+        {/* Transaction details & Remarks */}
         <div className="flex flex-col gap-2.5">
-          {/* Top Badges Bar */}
+          {/* Transaction type and currency */}
           <div className={`flex items-center justify-around p-2.5 rounded-lg border ${isCancelled ? 'bg-red-50/70 border-red-100' : 'bg-blue-50/70 border-blue-100'}`}>
             <div className="text-center px-2">
               <p className="text-[10px] uppercase font-bold text-slate-500 mb-0.5">Transaction Type</p>
@@ -327,16 +325,6 @@ export const MoneyTransferInvoiceDocument = ({ invoiceData }) => {
             <div className="text-center px-2">
               <p className="text-[10px] uppercase font-bold text-slate-500 mb-0.5">Currency</p>
               <p className="font-bold text-xs text-slate-900">{currency}</p>
-            </div>
-            <div className="h-6 w-px bg-slate-200" />
-            <div className="text-center px-2">
-              <p className="text-[10px] uppercase font-bold text-slate-500 mb-0.5">Status</p>
-              <span className={`inline-block px-2.5 py-0.5 text-[10px] font-bold rounded-full uppercase ${isCancelled ? 'bg-red-100 text-red-600' :
-                isUnpaid ? 'bg-yellow-100 text-yellow-600' :
-                  'bg-green-100 text-green-700'
-                }`}>
-                {txnStatus}
-              </span>
             </div>
           </div>
 

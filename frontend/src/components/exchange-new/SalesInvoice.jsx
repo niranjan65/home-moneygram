@@ -160,6 +160,13 @@ export const InvoiceDocument = ({ invoiceData }) => {
     warehouse: item.warehouse ?? '—',
   }));
 
+  // Currency amount mode stores one stock item per ISO currency code.  The
+  // denomination mode stores note/coin item codes, so keep its existing table.
+  const singleItemMode = rows.length > 0 && rows.every((row) =>
+    /^[A-Z]{3}$/.test(String(row.code || '').trim())
+  );
+  const isBuyTx = String(d?.exchange_type || '').toUpperCase() === 'BUY' || String(d?.doctype || '') === 'Purchase Invoice';
+
   const taxes = Array.isArray(d.taxes) ? d.taxes : [];
   const netTotal = d.net_total ?? d.total ?? 0;
   const totalTaxes = d.total_taxes_and_charges ?? 0;
@@ -324,15 +331,17 @@ export const InvoiceDocument = ({ invoiceData }) => {
             </div>
           </div>
 
-          {/* Dedicated Remarks card */}
-          <div className="bg-slate-50 p-3 rounded-lg border border-slate-100 flex-1 flex flex-col justify-start min-h-[60px]">
-            <p className="text-[10px] font-bold uppercase text-slate-500 mb-1 tracking-wider">
-              Remarks
-            </p>
-            <p className="text-xs text-slate-700 italic break-words [overflow-wrap:anywhere] leading-relaxed">
-              {remarks && remarks !== 'No Remarks' ? remarks : <span className="text-slate-400 not-italic">No Remarks</span>}
-            </p>
-          </div>
+          {/* Dedicated Remarks card (hidden in Single Currency Mode) */}
+          {!singleItemMode && (
+            <div className="bg-slate-50 p-3 rounded-lg border border-slate-100 flex-1 flex flex-col justify-start min-h-[60px]">
+              <p className="text-[10px] font-bold uppercase text-slate-500 mb-1 tracking-wider">
+                Remarks
+              </p>
+              <p className="text-xs text-slate-700 italic break-words [overflow-wrap:anywhere] leading-relaxed">
+                {remarks && remarks !== 'No Remarks' ? remarks : <span className="text-slate-400 not-italic">No Remarks</span>}
+              </p>
+            </div>
+          )}
         </div>
       </div>
 
@@ -341,17 +350,29 @@ export const InvoiceDocument = ({ invoiceData }) => {
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className={`text-white text-[10px] uppercase tracking-wider ${isCancelled ? 'bg-red-700' : 'bg-slate-900'}`}>
-              <th className="p-2.5 rounded-tl-lg text-left">Currency Code with Denomination</th>
-              <th className="p-2.5 text-center w-24">Qty</th>
-              <th className="p-2.5 text-right w-36 rounded-tr-lg">Amount ({currency})</th>
+              <th className="p-2.5 rounded-tl-lg text-left">{singleItemMode ? 'Currency Exchange' : 'Currency Code with Denomination'}</th>
+              <th className={`p-2.5 ${singleItemMode ? 'text-right w-36' : 'text-center w-24'}`}>
+                {singleItemMode ? 'Exchanged Amount' : 'Qty'}
+              </th>
+              <th className="p-2.5 text-right w-36 rounded-tr-lg">{singleItemMode ? 'Amount Received' : `Amount (${currency})`}</th>
             </tr>
           </thead>
           <tbody className="text-xs">
             {rows.map((row, i) => (
               <tr key={i} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
-                <td className="p-2.5 font-medium text-left">{row.code}</td>
-                <td className="p-2.5 text-center font-mono">{row.qty}</td>
-                <td className="p-2.5 text-right font-bold font-mono">{fmt(row.amount)}</td>
+                <td className="p-2.5 font-medium text-left">
+                  {singleItemMode ? (isBuyTx ? `${row.code} → ${currency}` : `${currency} → ${row.code}`) : row.code}
+                </td>
+                <td className={`p-2.5 font-mono ${singleItemMode ? 'text-right font-semibold' : 'text-center'}`}>
+                  {singleItemMode
+                    ? (isBuyTx ? `${row.code} ${fmt(row.qty)}` : `${currency} ${fmt(roundedTotal)}`)
+                    : row.qty}
+                </td>
+                <td className="p-2.5 text-right font-bold font-mono">
+                  {singleItemMode
+                    ? (isBuyTx ? `${currency} ${fmt(roundedTotal)}` : `${row.code} ${fmt(row.qty)}`)
+                    : fmt(row.amount)}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -364,10 +385,12 @@ export const InvoiceDocument = ({ invoiceData }) => {
 
         {/* Summary */}
         <div className="bg-slate-50 p-4 rounded-lg space-y-1.5 border border-slate-100">
-          <div className="flex justify-between items-baseline text-xs">
-            <span className="text-slate-500 font-medium">Net Total:</span>
-            <span className="font-semibold text-slate-900 font-mono">{currency} {fmt(netTotal)}</span>
-          </div>
+          {!singleItemMode && (
+            <div className="flex justify-between items-baseline text-xs">
+              <span className="text-slate-500 font-medium">Net Total:</span>
+              <span className="font-semibold text-slate-900 font-mono">{currency} {fmt(netTotal)}</span>
+            </div>
+          )}
           {totalTaxes > 0 && (
             <div className="flex justify-between items-baseline text-xs">
               <span className="text-slate-500 font-medium">Taxes:</span>
@@ -383,12 +406,14 @@ export const InvoiceDocument = ({ invoiceData }) => {
           <div className="h-px bg-slate-200 my-1" />
           <div className="flex justify-between items-baseline text-sm font-black text-slate-900">
             <span>Grand Total:</span>
-            <span className="font-mono">{currency} {fmt(grandTotal)}</span>
+            <span className="font-mono">{currency} {fmt(singleItemMode ? roundedTotal : grandTotal)}</span>
           </div>
-          <div className="flex justify-between items-baseline text-xs font-bold text-slate-900 pt-0.5">
-            <span>Rounded Total:</span>
-            <span className={`font-mono ${isCancelled ? 'text-red-600' : 'text-blue-600'}`}>{currency} {fmt(roundedTotal)}</span>
-          </div>
+          {!singleItemMode && (
+            <div className="flex justify-between items-baseline text-xs font-bold text-slate-900 pt-0.5">
+              <span>Rounded Total:</span>
+              <span className={`font-mono ${isCancelled ? 'text-red-600' : 'text-blue-600'}`}>{currency} {fmt(roundedTotal)}</span>
+            </div>
+          )}
         </div>
       </div>
 
@@ -416,4 +441,4 @@ export const InvoiceDocument = ({ invoiceData }) => {
   );
 };
 
-export default InvoiceDocument;
+export default InvoiceDocument;

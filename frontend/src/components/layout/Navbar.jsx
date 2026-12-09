@@ -84,6 +84,7 @@ export default function Navbar() {
   const isLoginPage = location.pathname === "/login";
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [openDropdown, setOpenDropdown] = useState(null);
+  const [openSubmenu, setOpenSubmenu] = useState(null);
   const dropdownsRef = useRef(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef(null);
@@ -95,6 +96,7 @@ export default function Navbar() {
         !dropdownsRef.current.contains(event.target)
       ) {
         setOpenDropdown(null);
+        setOpenSubmenu(null);
       }
       if (
         profileRef.current &&
@@ -109,8 +111,15 @@ export default function Navbar() {
 
   useEffect(() => {
     setOpenDropdown(null);
+    setOpenSubmenu(null);
     setProfileOpen(false);
   }, [location.pathname]);
+
+  const isHrefActive = (href) => {
+    if (!href) return false;
+    const [pathname, search] = href.split("?");
+    return location.pathname === pathname && (!search || location.search === `?${search}`);
+  };
 
   const handleLogout = async () => {
     if (isLoggingOut) return;
@@ -134,18 +143,32 @@ export default function Navbar() {
       label: "Operations",
       isDropdown: true,
       children: [
-        { label: "MH Money Transfer", href: "/money-transfer", description: "Send or Receive Money", icon: ArrowUpDownIcon },
+        {
+          label: "MH Money Transfer",
+          description: "Send or Receive Money",
+          icon: ArrowUpDownIcon,
+          options: [
+            { label: "Send Money", href: "/money-transfer?type=Send" },
+            { label: "Receive Money", href: "/money-transfer?type=Receive" },
+          ],
+        },
         {
           label: "Currency Exchange",
-          href: "/exchange",
           description: "Customer foreign-currency exchange",
           icon: ArrowLeftRight,
+          options: [
+            { label: "Buy Forex", href: "/exchange?type=BUY" },
+            { label: "Sell Forex", href: "/exchange?type=SELL" },
+          ],
         },
         {
           label: "Dealer Exchange",
-          href: "/dealer-exchange",
           description: "Commercial dealer currency exchange",
           icon: Landmark,
+          options: [
+            { label: "Buy Forex", href: "/dealer-exchange?type=BUY" },
+            { label: "Sell Forex", href: "/dealer-exchange?type=SELL" },
+          ],
         },
         {
           label: "Vault Transfer",
@@ -238,7 +261,9 @@ export default function Navbar() {
             <div ref={dropdownsRef} className="hidden md:flex items-center gap-2 lg:gap-3 xl:gap-5">
               {navItems.map((item) => {
                 if (item.isDropdown) {
-                  const isAnyActive = item.children.some((child) => location.pathname === child.href);
+                  const isAnyActive = item.children.some((child) =>
+                    isHrefActive(child.href) || child.options?.some((option) => isHrefActive(option.href))
+                  );
 
                   return (
                     <div key={item.label} className="relative">
@@ -262,8 +287,63 @@ export default function Navbar() {
                       {openDropdown === item.label && (
                         <div className="absolute top-full left-0 mt-1.5 w-72 bg-surface rounded-2xl shadow-xl border border-line p-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150">
                           {item.children.map((child) => {
-                            const isChildActive = location.pathname === child.href;
+                            const isChildActive =
+                              isHrefActive(child.href) || child.options?.some((option) => isHrefActive(option.href));
                             const IconComponent = child.icon;
+
+                            if (child.options) {
+                              return (
+                                <div
+                                  key={child.label}
+                                  className="relative"
+                                  onMouseEnter={() => setOpenSubmenu(child.label)}
+                                  onMouseLeave={() => setOpenSubmenu(null)}
+                                  onFocus={() => setOpenSubmenu(child.label)}
+                                >
+                                  <button
+                                    type="button"
+                                    aria-expanded={openSubmenu === child.label}
+                                    onClick={() => setOpenSubmenu(current => current === child.label ? null : child.label)}
+                                    className={`w-full flex items-start gap-3 p-2.5 rounded-xl transition-all text-left ${isChildActive
+                                      ? "bg-danger-bg text-brand-600"
+                                      : "text-ink hover:bg-surface-alt"
+                                      }`}
+                                  >
+                                    <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${isChildActive
+                                      ? "bg-brand-600 text-white"
+                                      : "bg-surface-alt text-muted"
+                                      }`}>
+                                      <IconComponent size={16} />
+                                    </div>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-label font-semibold leading-tight">{child.label}</div>
+                                      <div className="text-caption text-muted leading-normal mt-0.5">{child.description}</div>
+                                    </div>
+                                    <ChevronDown size={14} className="-rotate-90 mt-1 text-muted" />
+                                  </button>
+                                  {openSubmenu === child.label && (
+                                    <div className="absolute left-full top-0 z-50 w-48 rounded-xl border border-line bg-surface p-2 shadow-xl">
+                                      {child.options.map(option => (
+                                        <Link
+                                          key={option.label}
+                                          to={option.href}
+                                          onClick={() => {
+                                            setOpenDropdown(null);
+                                            setOpenSubmenu(null);
+                                          }}
+                                          className={`block rounded-lg px-3 py-2 text-label font-semibold transition-colors ${isHrefActive(option.href)
+                                            ? "bg-danger-bg text-brand-600"
+                                            : "text-ink hover:bg-surface-alt"
+                                            }`}
+                                        >
+                                          {option.label}
+                                        </Link>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            }
 
                             return (
                               <Link
@@ -520,7 +600,7 @@ export default function Navbar() {
 
       {!isLoginPage && isLoggedIn && (
         <div
-          className={`md:hidden overflow-hidden transition-all duration-300 ${menuOpen ? "max-h-96 opacity-100 mt-2" : "max-h-0 opacity-0"
+          className={`md:hidden overflow-y-auto transition-all duration-300 ${menuOpen ? "max-h-[calc(100vh-5rem)] opacity-100 mt-2" : "max-h-0 opacity-0"
             }`}
         >
           <div className="mx-6 mb-4 rounded-xl shadow-lg border bg-surface border-line">
@@ -586,8 +666,49 @@ export default function Navbar() {
                         {item.label}
                       </div>
                       {item.children.map((child) => {
-                        const isChildActive = location.pathname === child.href;
+                        const isChildActive =
+                          isHrefActive(child.href) || child.options?.some((option) => isHrefActive(option.href));
                         const IconComponent = child.icon;
+
+                        if (child.options) {
+                          return (
+                            <div key={child.label} className="flex flex-col">
+                              <button
+                                type="button"
+                                aria-expanded={openSubmenu === child.label}
+                                onClick={() => setOpenSubmenu(current => current === child.label ? null : child.label)}
+                                className={`flex items-center gap-2.5 px-3.5 py-2 rounded-lg text-sm font-bold text-left transition-all duration-200 ${isChildActive
+                                  ? "bg-surface-alt text-brand-600 shadow-sm"
+                                  : "text-ink hover:text-brand-600 hover:bg-surface-alt"
+                                  }`}
+                              >
+                                <IconComponent size={15} />
+                                <span className="flex-1">{child.label}</span>
+                                <ChevronDown size={14} className={`transition-transform ${openSubmenu === child.label ? "rotate-180" : ""}`} />
+                              </button>
+                              {openSubmenu === child.label && (
+                                <div className="ml-8 flex flex-col border-l border-line pl-2">
+                                  {child.options.map(option => (
+                                    <Link
+                                      key={option.label}
+                                      to={option.href}
+                                      onClick={() => {
+                                        setMenuOpen(false);
+                                        setOpenSubmenu(null);
+                                      }}
+                                      className={`rounded-lg px-3.5 py-2 text-sm font-semibold transition-colors ${isHrefActive(option.href)
+                                        ? "text-brand-600 bg-surface-alt"
+                                        : "text-muted hover:text-brand-600 hover:bg-surface-alt"
+                                        }`}
+                                    >
+                                      {option.label}
+                                    </Link>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        }
 
                         return (
                           <Link

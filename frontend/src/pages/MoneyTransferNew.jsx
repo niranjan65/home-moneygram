@@ -681,10 +681,7 @@ function CustomerAutocompleteInput({
     !disabled &&
     !loading &&
     Boolean(trimmedQuery) &&
-    hasAddableInput &&
-    visibleCustomers.length === 0 &&
-    (!selectedCustomerName ||
-      trimmedQuery.toLowerCase() !== selectedCustomerName.trim().toLowerCase());
+    hasAddableInput;
 
   return (
     <div className="relative w-full min-w-0" ref={containerRef}>
@@ -2884,6 +2881,12 @@ const MoneyTransferNew = () => {
 
 
   const handleSubmit = async () => {
+    if (!form.rbf_purpose || !String(form.rbf_purpose).trim()) {
+      setSubmitError("Please select a purpose of transaction before submitting.");
+      scrollToErrorField("rbf_purpose");
+      return;
+    }
+
     if (!requiredFieldsInfo.isAllComplete) {
       const msg = `Please complete all required fields (${requiredFieldsInfo.completedCount} of ${requiredFieldsInfo.totalCount} completed).`;
       setSubmitError(msg);
@@ -3330,6 +3333,7 @@ const MoneyTransferNew = () => {
         f.fieldname === "customer_id" ||
         f.fieldname === "full_name" ||
         f.fieldname === "documents" ||
+        f.fieldname === "rbf_purpose" ||
         f.fieldname === "beneficiary_name" ||
         f.fieldname === "sender_name" ||
         f.fieldtype === "Section Break" ||
@@ -3402,6 +3406,12 @@ const MoneyTransferNew = () => {
           isFilled: filled,
         });
       }
+    });
+
+    fields.push({
+      fieldname: "rbf_purpose",
+      label: "Purpose of Transaction",
+      isFilled: Boolean(form.rbf_purpose && String(form.rbf_purpose).trim()),
     });
 
     // 5. Transfer-type dependent required party name:
@@ -5212,6 +5222,7 @@ const MoneyTransferNew = () => {
                       rows={documentRows}
                       onChange={handleDocumentsChange}
                       disabled={isFormLocked || isSubmitting}
+                      disableAutoFilledDelete
                       title="Identification Documents"
                       subtitle="Attach government ID, passport & supporting proof"
                     />
@@ -5664,6 +5675,20 @@ const MoneyTransferNew = () => {
                   <span className="group-hover:text-[#0B7A44] transition-colors font-medium">
                     {form.transfer_type === "Receive" ? "Sender details" : "Receiver details"}
                   </span>
+                </div>
+
+                <div
+                  className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => scrollToErrorField('rbf_purpose')}
+                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToErrorField('rbf_purpose')}
+                  title="Jump to Purpose of Transaction"
+                >
+                  <span className={`dot ${form.rbf_purpose && String(form.rbf_purpose).trim() ? "" : "o"}`}>
+                    {form.rbf_purpose && String(form.rbf_purpose).trim() ? "✓" : ""}
+                  </span>
+                  <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Purpose of transaction</span>
                 </div>
 
                 <div

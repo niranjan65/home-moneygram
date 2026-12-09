@@ -273,6 +273,8 @@ import {
 } from 'lucide-react';
 import { useExchange } from '../../context/ExchangeContext';
 import { useSettings } from '../../context/SettingsContext';
+import { useAppConfiguration } from '../../hooks/useAppConfiguration';
+import { sessionFetch as fetch } from '../../api/sessionClient.js';
 
 // ── Theme Design Tokens ────────────────────────────────────────────────────────
 
@@ -338,14 +340,42 @@ export const ReviewStep = ({
   isDealer = false,
 }) => {
   const { selectedWarehouse } = useSettings();
+  const { potOptions } = useAppConfiguration();
   const [showNoWarehouseModal, setShowNoWarehouseModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [purposeOptions, setPurposeOptions] = useState([]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const query = new URLSearchParams({
+      transaction_type: 'MONEY_EXCHANGE',
+      transaction_direction: data.exchangeType || 'BUY',
+    });
+
+    fetch(`/api/method/moneygram.moneygram.api.rbf_compliance.get_configuration?${query}`, { credentials: 'include' })
+      .then(async response => {
+        if (!response.ok) {
+          throw new Error('Unable to load purpose descriptions.');
+        }
+        return response.json();
+      })
+      .then(result => {
+        if (active) setPurposeOptions(result?.message?.purposes || []);
+      })
+      .catch(error => {
+        console.error('Failed to load purpose descriptions for review:', error);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [data.exchangeType]);
 
   const handleConfirm = async () => {
     if (isSubmitting) return;
@@ -432,7 +462,6 @@ export const ReviewStep = ({
 
   const idType = data.government_id || data.idType || '—';
   const idNumber = data.idNumber || data.id_number || '—';
-  const idIssueCountry = data.idIssueCountry || data.id_issue_country || '—';
   const idIssueDate = formatDate(data.id_issue_date || data.idIssueDate);
   const idExpiryDate = formatDate(data.id_expiry_date || data.idExpiryDate);
 
@@ -440,6 +469,10 @@ export const ReviewStep = ({
   const oetCode = rawOet
     ? (String(rawOet).toLowerCase().startsWith('code') ? String(rawOet) : `Code ${rawOet}`)
     : '—';
+  const normalizedOetCode = String(rawOet || '').replace(/^code\s*/i, '').trim();
+  const selectedOet = potOptions.find(option => String(option.code).trim() === normalizedOetCode);
+  const oetDescription = data.oet_description || selectedOet?.description;
+  const oetDisplay = oetDescription ? `${oetCode} — ${oetDescription}` : oetCode;
 
   const riskLevel = data.risk_level || data.riskLevel || 'Low';
 
@@ -481,6 +514,13 @@ export const ReviewStep = ({
   ].filter(Boolean).join(', ');
 
   const purpose = data.rbf_purpose || data.purposeOfTransaction;
+  const selectedPurpose = purposeOptions.find(option =>
+    option.name === purpose || option.purpose_code === purpose
+  );
+  const purposeDescription = data.rbf_purpose_description || selectedPurpose?.description;
+  const purposeDisplay = selectedPurpose
+    ? `${selectedPurpose.purpose_code} — ${selectedPurpose.purpose_name}${purposeDescription ? `: ${purposeDescription}` : ''}`
+    : (purposeDescription ? `${purpose} — ${purposeDescription}` : purpose);
   const remarks = data.remarks;
 
   return (
@@ -591,7 +631,7 @@ export const ReviewStep = ({
               {purpose ? (
                 <SummaryInfoItem
                   label="Purpose of Transaction"
-                  value={purpose}
+                  value={purposeDisplay}
                   colSpan2
                 />
               ) : null}
@@ -659,7 +699,7 @@ export const ReviewStep = ({
                   />
                   <SummaryInfoItem
                     label="OET Code"
-                    value={oetCode}
+                    value={oetDisplay}
                   />
                   {idNumber && idNumber !== '—' && (
                     <SummaryInfoItem
@@ -685,14 +725,10 @@ export const ReviewStep = ({
                     label="ID Number"
                     value={idNumber}
                   />
-                  <SummaryInfoItem
-                    label="ID Issue Country"
-                    value={idIssueCountry}
-                  />
-                  <SummaryInfoItem
+                  {/* <SummaryInfoItem
                     label="ID Expiry Date"
                     value={idExpiryDate}
-                  />
+                  /> */}
                   {idIssueDate && idIssueDate !== '—' && (
                     <SummaryInfoItem
                       label="ID Issue Date"
@@ -701,7 +737,7 @@ export const ReviewStep = ({
                   )}
                   <SummaryInfoItem
                     label="OET Code"
-                    value={oetCode}
+                    value={oetDisplay}
                   />
                   {remarks ? (
                     <SummaryInfoItem

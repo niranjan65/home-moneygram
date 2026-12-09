@@ -114,11 +114,32 @@ function CountForm({ mode, data, warehouse, onSaved }) {
     const allRows = currencies.flatMap(
         (currency) => currency.denominations || [],
     );
+    const amountMode = allRows.length > 0 && allRows.every(row => /^[A-Z]{3}$/.test(row.item_code));
+    const bulkMode = mode === "closing" && Boolean(data?.bulk_closing) && !amountMode;
+    const totalMode = amountMode || bulkMode;
+
+    // In currency-amount mode the register is counted as one editable total
+    // per currency.  Seed the field from the live expected balance once; the
+    // teller can then adjust it before submitting and the normal server-side
+    // threshold workflow still applies.
+    useEffect(() => {
+        if (!totalMode || !currencies.length) return;
+        setCounts((current) => {
+            if (Object.keys(current).length) return current;
+            const seeded = {};
+            currencies.forEach((currency) => {
+                const row = currency.denominations?.[0];
+                if (row) seeded[row.item_code] = Number(currency.expected_total ?? currency.system_total ?? 0).toFixed(2);
+            });
+            return seeded;
+        });
+    }, [totalMode, currencies]);
 
     const summaries = useMemo(
         () =>
             currencies.map((currency) => {
                 const rows = currency.denominations || [];
+                const inputRows = totalMode ? rows.slice(0, 1) : rows;
                 const physical = rows.reduce(
                     (total, row) =>
                         total +
@@ -132,7 +153,7 @@ function CountForm({ mode, data, warehouse, onSaved }) {
                             ),
                     0,
                 );
-                const complete = rows.every(
+                const complete = inputRows.every(
                     (row) =>
                         counts[row.item_code] !== undefined &&
                         counts[row.item_code] !== "",
@@ -141,12 +162,12 @@ function CountForm({ mode, data, warehouse, onSaved }) {
                     currency,
                     physical,
                     complete,
-                    entered: rows.filter(
+                    entered: inputRows.filter(
                         (row) =>
                             counts[row.item_code] !== undefined &&
                             counts[row.item_code] !== "",
                     ).length,
-                    totalRows: rows.length,
+                    totalRows: inputRows.length,
                 };
             }),
         [currencies, counts],
@@ -160,21 +181,32 @@ function CountForm({ mode, data, warehouse, onSaved }) {
                 (row) =>
                     counts[row.item_code] !== undefined &&
                     counts[row.item_code] !== "" &&
-                    (!Number.isInteger(Number(counts[row.item_code])) ||
-                        Number(counts[row.item_code]) < 0),
+                    (!Number.isFinite(Number(counts[row.item_code])) ||
+                        Number(counts[row.item_code]) < 0 ||
+                        (!totalMode && !Number.isInteger(Number(counts[row.item_code]))) ||
+                        (totalMode && Math.abs(Math.round(Number(counts[row.item_code]) * 100) - Number(counts[row.item_code]) * 100) > 1e-6)),
             )
         ) {
             setError(
-                "Each denomination quantity must be a whole number of notes or coins.",
+                totalMode
+                    ? "Enter a nonnegative currency amount with no more than two decimal places."
+                    : "Each denomination quantity must be a whole number of notes or coins.",
             );
             return;
         }
         // A blank field means no physical notes or coins were counted for that
         // denomination. Send it explicitly as zero so the server can reconcile it.
-        const payload = allRows.map((row) => ({
-            item_code: row.item_code,
-            quantity: Number(counts[row.item_code] || 0),
-        }));
+        const payload = totalMode
+            ? currencies.map((currency) => ({
+                item_code: currency.denominations?.[0]?.item_code,
+                currency: currency.currency,
+                quantity: Number(counts[currency.denominations?.[0]?.item_code] || 0),
+                ...(bulkMode ? { bulk: true } : {}),
+            }))
+            : allRows.map((row) => ({
+                item_code: row.item_code,
+                quantity: Number(counts[row.item_code] || 0),
+            }));
         setBusy(true);
         try {
             const saved =
@@ -209,7 +241,7 @@ function CountForm({ mode, data, warehouse, onSaved }) {
         }
         setCounts((current) => ({
             ...current,
-            [itemCode]: Math.max(0, Math.floor(Number(value) || 0)),
+            [itemCode]: Math.max(0, totalMode ? Number(value) || 0 : Math.floor(Number(value) || 0)),
         }));
     };
     const stepCount = (itemCode, delta) =>
@@ -242,7 +274,7 @@ function CountForm({ mode, data, warehouse, onSaved }) {
                                     {registerLabel(mode)}
                                 </h2>
                                 <p className="mt-1 text-sm text-muted">
-                                    Physical cash count for{" "}
+                                {totalMode ? "Currency total count for " : "Physical cash count for "}
                                     <b className="text-ink">{warehouse}</b>
                                 </p>
                             </div>
@@ -324,20 +356,42 @@ function CountForm({ mode, data, warehouse, onSaved }) {
                                                 </button>
                                             </div>
                                             <div className="overflow-x-auto">
+                                                {totalMode ? (
+                                                    <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px_220px] sm:items-center">
+                                                        <div className="text-xs font-black uppercase tracking-wider text-muted">Currency</div>
+                                                        <div className="text-right text-xs font-black uppercase tracking-wider text-muted">Expected amount</div>
+                                                        <div className="text-right text-xs font-black uppercase tracking-wider text-muted">Counted amount</div>
+                                                        <div className="font-black text-ink">{currency.currency}</div>
+                                                        <div className="text-right font-bold tabular-nums text-blue-600 dark:text-blue-400">
+                                                            {Number(currency.expected_total ?? currency.system_total ?? 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                                        </div>
+                                                        <input
+                                                            aria-label={`${currency.currency} counted amount`}
+                                                            type="number"
+                                                            min="0"
+                                                            step="0.01"
+                                                            inputMode="decimal"
+                                                            value={counts[currency.denominations?.[0]?.item_code] ?? ""}
+                                                            onChange={(event) => updateCount(currency.denominations?.[0]?.item_code, event.target.value)}
+                                                            placeholder="0.00"
+                                                            className="h-12 w-full rounded-lg border border-line bg-surface px-3 text-right text-lg font-bold tabular-nums text-ink outline-none transition-colors focus:border-[#E00000] focus:ring-2 focus:ring-red-500/20"
+                                                        />
+                                                    </div>
+                                                ) : (
                                                 <table className="w-full min-w-[460px] text-sm">
                                                     <thead className="border-b border-line bg-surface-alt text-left text-xs font-black uppercase tracking-wider text-muted">
                                                         <tr>
                                                             <th className="px-3 py-3">
-                                                                Denomination
+                                                                {totalMode ? 'Currency' : 'Denomination'}
                                                             </th>
                                                             {mode ===
                                                                 "closing" && (
                                                                 <th className="px-3 py-3 text-right">
-                                                                    Expected qty
+                                                                    {totalMode ? 'Expected amount' : 'Expected qty'}
                                                                 </th>
                                                             )}
                                                             <th className="px-3 py-3 text-right">
-                                                                Counted qty
+                                                                {totalMode ? 'Counted amount' : 'Counted qty'}
                                                             </th>
                                                         </tr>
                                                     </thead>
@@ -361,7 +415,7 @@ function CountForm({ mode, data, warehouse, onSaved }) {
                                                                     className="hover:bg-surface-alt/50 transition-colors"
                                                                 >
                                                                     <td className="px-3 py-2.5 font-black text-ink">
-                                                                        {money(
+                                                                        {totalMode ? currency.currency : money(
                                                                             face,
                                                                             currency.currency,
                                                                         )}
@@ -385,8 +439,8 @@ function CountForm({ mode, data, warehouse, onSaved }) {
                                                                             }
                                                                             type="number"
                                                                             min="0"
-                                                                            step="1"
-                                                                            inputMode="numeric"
+                                                                            step={totalMode ? '0.01' : '1'}
+                                                                            inputMode={totalMode ? 'decimal' : 'numeric'}
                                                                             value={
                                                                                 counts[
                                                                                     row
@@ -413,6 +467,7 @@ function CountForm({ mode, data, warehouse, onSaved }) {
                                                         })}
                                                     </tbody>
                                                 </table>
+                                                )}
                                             </div>
                                         </div>
                                     )}
@@ -824,6 +879,7 @@ function CurrencyCountReport({ record }) {
                         const rows = countRows.filter(
                             (row) => row.currency === currency,
                         );
+                        const singleItemRows = rows.length > 0 && rows.every((row) => /^[A-Z]{3}$/.test(String(row.item_code || "").trim()));
                         const isExpanded = Boolean(expanded[currency]);
                         const variance = Number(summary.variance || 0);
                         return (
@@ -883,10 +939,10 @@ function CurrencyCountReport({ record }) {
                                                             Denomination
                                                         </th>
                                                         <th className="px-3 py-2.5 text-right">
-                                                            Expected qty
+                                                            {singleItemRows ? "Expected amount" : "Expected qty"}
                                                         </th>
                                                         <th className="px-3 py-2.5 text-right">
-                                                            Counted qty
+                                                            {singleItemRows ? "Counted amount" : "Counted qty"}
                                                         </th>
                                                         <th className="px-3 py-2.5 text-right">
                                                             Difference
@@ -933,18 +989,17 @@ function CurrencyCountReport({ record }) {
                                                                         row.item_code}
                                                                 </td>
                                                                 <td className="px-3 py-2.5 text-right font-bold tabular-nums text-blue-600 dark:text-blue-400">
-                                                                    {expected}
+                                                                    {singleItemRows ? money(expected, currency) : expected}
                                                                 </td>
                                                                 <td className="px-3 py-2.5 text-right font-black tabular-nums text-ink">
-                                                                    {counted}
+                                                                    {singleItemRows ? money(counted, currency) : counted}
                                                                 </td>
                                                                 <td
                                                                     className={`px-3 py-2.5 text-right font-black tabular-nums ${difference < 0 ? "text-red-600 dark:text-red-400" : difference > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-muted"}`}
                                                                 >
-                                                                    {difference >
-                                                                    0
-                                                                        ? `+${difference}`
-                                                                        : difference}
+                                                                    {singleItemRows
+                                                                        ? `${difference > 0 ? "+" : ""}${money(difference, currency)}`
+                                                                        : (difference > 0 ? `+${difference}` : difference)}
                                                                 </td>
                                                             </tr>
                                                         );

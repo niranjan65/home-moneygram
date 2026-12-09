@@ -153,9 +153,11 @@ const MoneyExchangeNew = () => {
 
   const [progressInfo, setProgressInfo] = useState({
     completedCount: 0,
-    totalCount: 10,
+    totalCount: 11,
     customerVerified: false,
     customerFirstInvalidField: 'first_name',
+    cityDone: false,
+    ticketNumberDone: false,
     amountDone: false,
     complianceDone: false,
     docsDone: false,
@@ -180,15 +182,19 @@ const MoneyExchangeNew = () => {
         tin_number: 'field-tinNumber',
         oet_code: 'field-oetCode',
         risk_level: 'field-riskLevel',
+        flightNumber: 'field-flightNumber',
       };
-      const targetId = customerFieldIdMap[fieldHint] || 'field-firstName';
+      const targetId = customerFieldIdMap[fieldHint];
       target =
-        document.getElementById(targetId) ||
+        (targetId && document.getElementById(targetId)) ||
+        (fieldHint && document.querySelector(`[name="${fieldHint}"]`)) ||
         document.getElementById('field-firstName') ||
         document.getElementById('field-customer-search') ||
         document.getElementById('section-id-verification') ||
         document.getElementById('section-customer');
-      focusInput = target?.querySelector('select, input');
+      focusInput = target?.matches?.('select, input, textarea')
+        ? target
+        : target?.querySelector('select, input, textarea');
     } else if (type === 'compliance') {
       target = document.getElementById('rbf-compliance-section') || document.getElementById('section-rbf-compliance');
       focusInput = target?.querySelector('select, input, textarea');
@@ -221,6 +227,8 @@ const MoneyExchangeNew = () => {
         prev.totalCount === newTotal &&
         prev.customerVerified === info.customerVerified &&
         prev.customerFirstInvalidField === info.customerFirstInvalidField &&
+        prev.cityDone === info.cityDone &&
+        prev.ticketNumberDone === info.ticketNumberDone &&
         prev.amountDone === info.amountDone &&
         prev.complianceDone === info.complianceDone &&
         prev.docsDone === info.docsDone &&
@@ -655,8 +663,9 @@ const MoneyExchangeNew = () => {
       }
 
 
-      const localAmount = transferPayload.exchangeType === 'BUY' ? transferPayload.sendAmount : transferPayload.receiverGets;
-      const foreignAmount = transferPayload.exchangeType === 'BUY' ? transferPayload.receiverGets : transferPayload.sendAmount;
+      // Both forms enter foreign currency and calculate the FJD result.
+      const localAmount = transferPayload.receiverGets;
+      const foreignAmount = transferPayload.sendAmount;
       const resolvedFullName =
         (transferPayload.idName || '').trim() ||
         [
@@ -1218,13 +1227,13 @@ const MoneyExchangeNew = () => {
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--text-label)", marginBottom: "8px" }}>
                       <strong>Ready to submit</strong>
                       <span style={{ color: "#4A5160" }}>
-                        {progressInfo.completedCount || 0} of {progressInfo.totalCount || 10}
+                        {progressInfo.completedCount || 0} of {progressInfo.totalCount || 11}
                       </span>
                     </div>
                     <div style={{ height: "8px", borderRadius: "8px", background: "#E3E6EB", marginBottom: "12px", overflow: "hidden" }}>
                       <div
                         style={{
-                          width: `${Math.min(100, Math.round(((progressInfo.completedCount || 0) / (progressInfo.totalCount || 10)) * 100))}%`,
+                          width: `${Math.min(100, Math.round(((progressInfo.completedCount || 0) / (progressInfo.totalCount || 11)) * 100))}%`,
                           height: "8px",
                           borderRadius: "8px",
                           background: "#0B7A44",
@@ -1258,6 +1267,34 @@ const MoneyExchangeNew = () => {
                       </span>
                       <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Customer Information</span>
                     </div>
+                    <div
+                      className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => scrollToSection('customer', 'city')}
+                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('customer', 'city')}
+                      title="Jump to City / Province"
+                    >
+                      <span className={`dot ${progressInfo.cityDone ? "" : "o"}`}>
+                        {progressInfo.cityDone ? "✓" : ""}
+                      </span>
+                      <span className="group-hover:text-[#0B7A44] transition-colors font-medium">City / Province</span>
+                    </div>
+                    {(launchExchangeType || summary.exchangeType || 'BUY') === 'SELL' && (
+                      <div
+                        className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => scrollToSection('customer', 'flightNumber')}
+                        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('customer', 'flightNumber')}
+                        title="Jump to Ticket Number"
+                      >
+                        <span className={`dot ${progressInfo.ticketNumberDone ? "" : "o"}`}>
+                          {progressInfo.ticketNumberDone ? "✓" : ""}
+                        </span>
+                        <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Ticket Number</span>
+                      </div>
+                    )}
                     <div
                       className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
                       role="button"

@@ -609,7 +609,13 @@ export const DealerForm = ({
 
           {/* SECTION 1: EXCHANGE DETAILS */}
           <div className="sec" id="section-exchange-details">
-            <h2 className="h"><span className="n">1</span>Exchange details</h2>
+            <h2 className="h">
+              <span className="n">1</span>
+              Exchange details
+              <span className="ml-auto shrink-0 rounded-full border border-brand-600/20 bg-danger-bg px-3 py-1 text-xs font-semibold text-brand-600">
+                {exchangeType === 'BUY' ? 'Buy Forex' : 'Sell Forex'}
+              </span>
+            </h2>
             <DealerExchangeSection
               exchangeType={exchangeType}
               availableCurrencies={availableCurrencies}
@@ -651,6 +657,7 @@ export const DealerForm = ({
                 rows={documentRows}
                 onChange={changeDocuments}
                 disabled={stockLoading}
+                disableAutoFilledDelete
                 title="Identification Documents"
                 subtitle="Passport, government ID & supporting identity documents"
               />
@@ -663,8 +670,8 @@ export const DealerForm = ({
             </div>
           </div>
 
-          {/* SECTION 3: CASH DENOMINATION COUNTS */}
-          <div className="sec" id="section-cash-denominations">
+          {/* SECTION 3: CASH DENOMINATION COUNTS (hidden in Single Currency Item Mode) */}
+          <div className="sec" id="section-cash-denominations" style={senderInfo?.amountMode && receiverInfo?.amountMode ? { display: "none" } : undefined}>
             <h2 className="h"><span className="n">3</span>Cash count</h2>
             {denomBalanceError && (
               <div ref={denomErrorRef} className="mb-4 flex items-start gap-3 px-4 py-3.5 rounded-xl border border-[#E00000]/30 bg-[#E00000]/5">
@@ -697,7 +704,7 @@ export const DealerForm = ({
               senderInfo={senderInfo}
               receiverInfo={receiverInfo}
               exchangeType={exchangeType}
-              sendAmount={fjdSendAmount}
+              sendAmount={sendAmount}
               receiverGets={exchangePreview?.rawAmount ?? 0}
               denomLoading={denomLoading}
               denomError={denomLoadError}
@@ -739,7 +746,7 @@ export const DealerForm = ({
                 ? 'Checking stock…'
                 : !requiredFieldsInfo.isAllComplete
                   ? `Continue (${requiredFieldsInfo.completedCount}/${requiredFieldsInfo.totalCount})`
-                  : `Continue to review · FJD ${Number(exchangeType === 'BUY' ? fjdSendAmount || 0 : exchangePreview?.rawAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                  : `Continue to review · FJD ${Number(exchangePreview?.rawAmount || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
               }
             </button>
           </div>

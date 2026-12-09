@@ -321,6 +321,7 @@ export const printThermalReceipt = (invoiceData, exchange) => {
     .find(name => name && (!customerId || name.toLowerCase() !== customerId.toLowerCase()))
     || invoiceData?.customer_name || 'Customer';
 
+  const localCcy = invoiceData?.currency || 'FJD';
   const printWindow = window.open('', '_blank', 'width=400,height=700');
   if (!printWindow) {
     alert('Please allow popups to print the thermal receipt.');
@@ -385,7 +386,7 @@ export const printThermalReceipt = (invoiceData, exchange) => {
           <div class="r-row"><span class="label">STATUS:</span><span class="value"><span class="r-status">${invoiceData?.docstatus === 2 ? 'Cancelled' : 'Paid'}</span></span></div>
 
           <hr class="r-divider" />
-          <div class="r-row"><span class="label">CUSTOMER:</span><span class="value r-bold">${customer}</span></div>
+          <div class="r-row"><span class="label">${(invoiceData?.isDealer || invoiceData?.doctype === 'Currency Exchange for Dealer') ? 'DEALER:' : 'CUSTOMER:'}</span><span class="value r-bold">${customer}</span></div>
           <hr class="r-divider" />
 
           ${invoiceData?.you_send ? `
@@ -395,20 +396,34 @@ export const printThermalReceipt = (invoiceData, exchange) => {
           <hr class="r-divider" />
           ` : ''}
 
-          ${(invoiceData?.items ?? []).map(item => `
+          ${(invoiceData?.items ?? []).map(item => {
+            const code = String(item.item_code || '').trim();
+            const isSingle = /^[A-Z]{3}$/.test(code);
+            const isBuyTx = String(invoiceData?.exchange_type || exchange?.exchangeType || '').toUpperCase() === 'BUY' || String(invoiceData?.doctype || '') === 'Purchase Invoice';
+            if (isSingle) {
+              return `
+            <div style="margin-bottom:6px">
+              <div style="text-transform:uppercase;font-weight:700">${isBuyTx ? `${code} → ${localCcy}` : `${localCcy} → ${code}`}</div>
+              <div class="r-row r-small">
+                <span>${code} ${Number(item.qty ?? 0).toFixed(2)}</span>
+                <span class="r-bold">${Number(item.amount ?? 0).toFixed(2)} ${invoiceData?.currency ?? 'FJD'}</span>
+              </div>
+            </div>`;
+            }
+            return `
             <div style="margin-bottom:6px">
               <div style="text-transform:uppercase;font-weight:700">${item.item_name ?? item.item_code ?? '—'} ${invoiceData?.you_send_currency_type ?? invoiceData?.senderCurrency ?? invoiceData?.foreignCurrency ?? invoiceData?.foreign_currency_type ?? exchange?.senderCurrency ?? exchange?.foreignCurrency ?? '—'}</div>
               <div class="r-row r-small">
                 <span>  ${item.qty ?? 1} x ${Number(item.rate ?? 0).toFixed(4)}</span>
                 <span class="r-bold">${Number(item.amount ?? 0).toFixed(2)} ${invoiceData?.currency ?? 'FJD'}</span>
               </div>
-            </div>
-          `).join('')}
+            </div>`;
+          }).join('')}
 
           ${(invoiceData?.items ?? []).length ? '<hr class="r-divider" />' : ''}
 
           <div class="r-row"><span class="label">NET AMOUNT:</span><span class="value">${invoiceData?.currency ?? 'FJD'} ${Number(invoiceData?.net_total ?? invoiceData?.total ?? 0).toFixed(2)}</span></div>
-          <div class="r-row"><span class="label">VAT/TAX:</span><span class="value">${invoiceData?.currency ?? 'FJD'} ${Number(invoiceData?.total_taxes_and_charges ?? 0).toFixed(2)}</span></div>
+          ${(invoiceData?.items ?? []).every(i => /^[A-Z]{3}$/.test(String(i.item_code || "").trim())) ? "" : `<div class="r-row"><span class="label">VAT/TAX:</span><span class="value">${invoiceData?.currency ?? "FJD"} ${Number(invoiceData?.total_taxes_and_charges ?? 0).toFixed(2)}</span></div>`}
 
           <hr class="r-divider-solid" />
 

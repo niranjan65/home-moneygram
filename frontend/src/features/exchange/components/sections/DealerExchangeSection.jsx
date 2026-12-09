@@ -22,11 +22,8 @@ export const DealerExchangeSection = ({
   exchangePreview,
   onAmountBlur,
 }) => {
-  const { register, setValue, formState: { errors } } = useFormContext();
+  const { register } = useFormContext();
   const FJD = { code: 'FJD', symbol: 'FJ$' };
-
-  const activeBuy = exchangeType === 'BUY';
-  const activeSell = exchangeType === 'SELL';
 
   return (
     <div className="flex flex-col gap-4">

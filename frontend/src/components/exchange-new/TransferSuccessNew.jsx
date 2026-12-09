@@ -312,7 +312,10 @@ export const TransferSuccessNew = ({
   };
 
   let handoverLines = [];
-  if (isBuy) {
+  const isSingleCurrencyTx = (finalData?.items?.length > 0 && finalData.items.every((i) => /^[A-Z]{3}$/.test(String(i.item_code || '').trim())));
+  if (isSingleCurrencyTx) {
+    handoverLines = [isBuy ? 'Cash payout in FJD' : `Cash payout in ${foreignCurrency}`];
+  } else if (isBuy) {
     const fjdRows = (data?.receiverDenominationRows || []).filter(r => (r.count || r.qty) > 0);
     if (fjdRows.length > 0) {
       handoverLines = fjdRows.map(r => {
@@ -757,11 +760,19 @@ export const TransferSuccessNew = ({
               </div>
             </div>
 
-            {/* Denomination Items Table */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 80px 140px' }}>
-              <div className="th">Currency and denomination</div>
-              <div className="th" style={{ textAlign: 'right' }}>Qty</div>
-              <div className="th" style={{ textAlign: 'right' }}>Amount ({localCurrency})</div>
+            {/* Denomination Items Table (or Single Currency Exchange summary when single-item mode is active) */}
+            {(() => {
+              const singleItemMode = (finalData?.items?.length > 0 && finalData.items.every((i) => /^[A-Z]{3}$/.test(String(i.item_code || '').trim()))) || (rows.length > 0 && rows.every((r) => /^[A-Z]{3}$/.test(String(r.item_code || r.label || '').trim())));
+              const fgnCode = (senderCurrency && senderCurrency !== localCurrency ? senderCurrency : null) || finalData?.items?.[0]?.item_code || rows[0]?.item_code || rows[0]?.label || '';
+              return (
+            <div style={{ display: 'grid', gridTemplateColumns: singleItemMode ? '1fr 160px 160px' : '1fr 80px 140px' }}>
+              <div className="th">{singleItemMode ? 'Currency Exchange' : 'Currency and denomination'}</div>
+              <div className="th" style={{ textAlign: 'right' }}>
+                {singleItemMode ? `${partyLabel} Gave` : 'Qty'}
+              </div>
+              <div className="th" style={{ textAlign: 'right' }}>
+                {singleItemMode ? `${partyLabel} Received` : `Amount (${localCurrency})`}
+              </div>
 
               {rows.map((row, idx) => (
                 <React.Fragment key={idx}>
@@ -772,16 +783,21 @@ export const TransferSuccessNew = ({
                       borderBottom: idx < rows.length - 1 ? '1px solid var(--color-line-subtle)' : 'none',
                     }}
                   >
-                    {row.label}
+                    {singleItemMode
+                      ? (isBuy ? `${fgnCode} → ${localCurrency}` : `${localCurrency} → ${fgnCode}`)
+                      : row.label}
                   </div>
                   <div
                     className="td"
                     style={{
                       textAlign: 'right',
+                      fontWeight: singleItemMode ? 600 : undefined,
                       borderBottom: idx < rows.length - 1 ? '1px solid var(--color-line-subtle)' : 'none',
                     }}
                   >
-                    {row.qty}
+                    {singleItemMode
+                      ? (isBuy ? `${fgnCode} ${fmt(row.qty, 2)}` : `${localCurrency} ${fmt(roundedTotal, 2)}`)
+                      : row.qty}
                   </div>
                   <div
                     className="td"
@@ -791,11 +807,15 @@ export const TransferSuccessNew = ({
                       borderBottom: idx < rows.length - 1 ? '1px solid var(--color-line-subtle)' : 'none',
                     }}
                   >
-                    {localCurrency} {fmt(row.amount, 2)}
+                    {singleItemMode
+                      ? (isBuy ? `${localCurrency} ${fmt(roundedTotal, 2)}` : `${fgnCode} ${fmt(row.qty, 2)}`)
+                      : `${localCurrency} ${fmt(row.amount, 2)}`}
                   </div>
                 </React.Fragment>
               ))}
             </div>
+              );
+            })()}
 
             {/* Breakdown Footer */}
             <div
@@ -822,16 +842,20 @@ export const TransferSuccessNew = ({
 
               {/* Amounts Summary */}
               <div style={{ width: '300px', minWidth: '240px' }}>
-                <div className="row">
-                  <span>Net amount</span>
-                  <strong className="v">{localCurrency} {fmt(netAmount, 2)}</strong>
-                </div>
-                <div className="row">
-                  <span>Rounding</span>
-                  <strong className="v">
-                    {roundingVal >= 0 ? '+' : '-'}{localCurrency} {fmt(Math.abs(roundingVal), 2)}
-                  </strong>
-                </div>
+                {!((finalData?.items?.length > 0 && finalData.items.every((i) => /^[A-Z]{3}$/.test(String(i.item_code || '').trim()))) || (rows.length > 0 && rows.every((r) => /^[A-Z]{3}$/.test(String(r.item_code || r.label || '').trim())))) && (
+                  <>
+                    <div className="row">
+                      <span>Net amount</span>
+                      <strong className="v">{localCurrency} {fmt(netAmount, 2)}</strong>
+                    </div>
+                    <div className="row">
+                      <span>Rounding</span>
+                      <strong className="v">
+                        {roundingVal >= 0 ? '+' : '-'}{localCurrency} {fmt(Math.abs(roundingVal), 2)}
+                      </strong>
+                    </div>
+                  </>
+                )}
                 <div style={{ borderTop: '1px solid var(--color-line)', margin: '8px 0 0 0', paddingTop: '12px' }}>
                   <span className="cap">
                     {isBuy

@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import { useCurrencyStockMode } from '../../../../hooks/useCurrencyStockMode';
 import { Banknote, RefreshCw, CheckCircle2, AlertCircle, MinusCircle, PlusCircle, X } from 'lucide-react';
 import { useDenominationCalculator } from '../../hooks/useDenominationCalculator';
 
@@ -6,6 +7,23 @@ export const DenominationPanel = ({
   title, subtitle, flag, symbol, currency, notes, coins,
   targetAmount, onRowsChange, accentColor = '#dc2626', availabilityByDenomination, initialRows,
 }) => {
+  const { enabled: amountMode } = useCurrencyStockMode();
+  if (amountMode) return <AmountPanel title={title} currency={currency} targetAmount={targetAmount} onRowsChange={onRowsChange} availability={availabilityByDenomination} />;
+  return <PhysicalPanel {...{title, subtitle, flag, symbol, currency, notes, coins, targetAmount, onRowsChange, accentColor, availabilityByDenomination, initialRows}} />;
+};
+
+function AmountPanel({title, currency, targetAmount, onRowsChange, availability}) {
+  const callback = useRef(onRowsChange);
+  callback.current = onRowsChange;
+  useEffect(() => { callback.current?.([{id: currency, denom: 1, count: Number(targetAmount) || 0}]); }, [currency, targetAmount]);
+  const available = availability?.['1'];
+  return <div className="rounded-xl border border-gray-200 bg-white p-4"><b>{title}</b>
+    <p className="mt-3 text-lg font-semibold">{currency} {Number(targetAmount || 0).toFixed(2)}</p>
+    {available !== undefined && <p className={Number(targetAmount) > Number(available) ? 'text-red-600' : 'text-gray-600'}>Available: {currency} {Number(available).toFixed(2)}</p>}
+  </div>;
+}
+
+const PhysicalPanel = ({ title, subtitle, flag, symbol, currency, notes, coins, targetAmount, onRowsChange, accentColor, availabilityByDenomination, initialRows }) => {
   const {
     rows,
     totalDispensed,

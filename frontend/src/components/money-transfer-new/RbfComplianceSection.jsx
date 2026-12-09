@@ -489,12 +489,13 @@ export function RbfComplianceSection({
           <label className={labelStyle}>
             Purpose of Transaction <span className="text-red-500 ml-1">*</span>
           </label>
-          <div className="relative min-w-0">
+          <div id="field-rbf_purpose" className="relative min-w-0">
             <select
               value={purpose}
               disabled={disabled}
               onChange={event => handlePurposeChange(event.target.value)}
               className={selectStyle}
+              required
             >
               <option value="" className="text-muted bg-surface">Select Purpose of Transaction</option>
               {(config.purposes || []).map(item => (

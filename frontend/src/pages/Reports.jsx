@@ -1339,8 +1339,16 @@ function CashCounterReportTab({ warehouse, warehouses = [] }) {
                                   <th className="px-3 py-2">Country</th>
                                   <th className="px-3 py-2">Currency</th>
                                   <th className="px-3 py-2">Denomination</th>
-                                  <th className="px-3 py-2 text-right">Expected qty</th>
-                                  <th className="px-3 py-2 text-right">Counted qty</th>
+                                  <th className="px-3 py-2 text-right">
+                                    {(currencyRows || []).every((d) => /^[A-Z]{3}$/.test(String(d.item_code || '').trim()))
+                                      ? 'Expected Amount'
+                                      : 'Expected qty'}
+                                  </th>
+                                  <th className="px-3 py-2 text-right">
+                                    {(currencyRows || []).every((d) => /^[A-Z]{3}$/.test(String(d.item_code || '').trim()))
+                                      ? 'Counted Amount'
+                                      : 'Counted qty'}
+                                  </th>
                                   <th className="px-3 py-2 text-right">Difference</th>
                                 </tr>
                               </thead>
@@ -1825,6 +1833,12 @@ function TransactionsTab({ warehouse, loginUser }) {
   });
   const [search, setSearch] = useState("");
   const [selectedType, setSelectedType] = useState("Currency Exchange"); // Default to Currency Exchange
+  const [singleCurrencyOnly, setSingleCurrencyOnly] = useState(false);
+  useEffect(() => {
+    axios.get("/api/method/moneygram.currency_stock.get_mode").then((res) => {
+      if (res.data?.message?.enabled) setSingleCurrencyOnly(true);
+    }).catch(() => {});
+  }, []);
   const [selectedStatus, setSelectedStatus] = useState("All"); // "All" | "Paid" | "Cancelled"
   const [selectedCustomer, setSelectedCustomer] = useState("");
   const isInitialLoad = useRef(true);
@@ -2004,6 +2018,7 @@ function TransactionsTab({ warehouse, loginUser }) {
           to_date: toDate || undefined,
           limit_start: limitStart,
           limit_page_length: pageSize,
+          single_currency_only: singleCurrencyOnly ? 1 : 0,
         },
         {
           headers: {
@@ -2043,6 +2058,7 @@ function TransactionsTab({ warehouse, loginUser }) {
     selectedMonth,
     currentPage,
     pageSize,
+    singleCurrencyOnly,
   ]);
 
   useEffect(() => {
@@ -2063,6 +2079,7 @@ function TransactionsTab({ warehouse, loginUser }) {
     customToDate,
     selectedMonth,
     pageSize,
+    singleCurrencyOnly,
   ]);
 
   // Cancellation handling
@@ -2373,6 +2390,20 @@ function TransactionsTab({ warehouse, loginUser }) {
             </button>
           );
         })}
+
+        <button
+          type="button"
+          onClick={() => setSingleCurrencyOnly((prev) => !prev)}
+          className={`ml-auto flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all duration-150 cursor-pointer ${
+            singleCurrencyOnly
+              ? "bg-emerald-600 text-white border-emerald-600 shadow-sm"
+              : "bg-white text-gray-600 border-gray-200 hover:border-emerald-500/50 hover:text-emerald-700 hover:bg-emerald-50/60"
+          }`}
+          title="Show only transactions created in Single Currency Item Mode"
+        >
+          <span className={`w-2 h-2 rounded-full ${singleCurrencyOnly ? "bg-white" : "bg-emerald-500"}`} />
+          <span>Single Currency Mode Only</span>
+        </button>
       </div>
 
       {/* ── Date Range Presets & Custom/Month Filter Bar ─────────────────── */}
@@ -2796,19 +2827,40 @@ function TransactionsTab({ warehouse, loginUser }) {
 }
 
 // ── Day End Closing Report Tab ─────────────────────────────────────────────
-function RegisterDayEndTab({ warehouse, warehouses = [] }) {
+function RegisterDayEndTab({ warehouse, warehouses = [], cashCounterManager = false }) {
   const today = new Date().toISOString().slice(0, 10);
   const [fromDate, setFromDate] = useState(today);
   const [toDate, setToDate] = useState(today);
-  const [reportLocation, setReportLocation] = useState(warehouse?.warehouse || "All Locations");
+  const [reportLocation, setReportLocation] = useState(warehouse?.warehouse || (cashCounterManager ? "All Locations" : ""));
   const [allLocations, setAllLocations] = useState([]);
   const [report, setReport] = useState(null);
   const [selectedSession, setSelectedSession] = useState("");
+  const [singleCurrencyMode, setSingleCurrencyMode] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [linking, setLinking] = useState(false);
+  const [linkNotice, setLinkNotice] = useState("");
   const [error, setError] = useState("");
 
   useEffect(() => {
+    axios.get("/api/method/moneygram.currency_stock.get_mode")
+      .then((res) => setSingleCurrencyMode(Boolean(res.data?.message?.enabled)))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!reportLocation && warehouse?.warehouse) {
+      setReportLocation(warehouse.warehouse);
+    } else if (!cashCounterManager && reportLocation === "All Locations" && warehouse?.warehouse) {
+      setReportLocation(warehouse.warehouse);
+    }
+  }, [warehouse?.warehouse, cashCounterManager, reportLocation]);
+
+  useEffect(() => {
     let live = true;
+    if (!cashCounterManager) {
+      setAllLocations(warehouses || []);
+      return () => { live = false; };
+    }
     axios.get("/api/method/moneygram.moneygram.api.get_transactions.get_warehouses_list")
       .then(response => {
         if (!live) return;
@@ -2816,59 +2868,394 @@ function RegisterDayEndTab({ warehouse, warehouses = [] }) {
       })
       .catch(() => { if (live) setAllLocations(warehouses || []); });
     return () => { live = false; };
-  }, [warehouses]);
+  }, [warehouses, cashCounterManager]);
 
   const generate = useCallback(async () => {
+    if (!reportLocation && !cashCounterManager) return;
     setLoading(true);
     setError("");
     try {
-      const response = await axios.get("/api/method/moneygram.custom_pos.api.get_register_day_end_report", { params: { from_date: fromDate, to_date: toDate, warehouse: reportLocation } });
-      const result = response.data?.message || { registers: [], consolidated_stock: [] };
+      const response = await axios.get("/api/method/moneygram.custom_pos.api.get_register_day_end_report", {
+        params: { from_date: fromDate, to_date: toDate, warehouse: reportLocation || "All Locations" },
+      });
+      const result = response.data?.message || { registers: [], consolidated_stock: [], unlinked_transactions: [] };
       setReport(result);
-      setSelectedSession(current => result.registers?.some(row => row.session === current) ? current : "");
+      setSelectedSession(current => {
+        if (result.registers?.some(row => row.session === current)) return current;
+        return result.registers?.[0]?.session || "";
+      });
     } catch (cause) {
-      setError(cause.response?.data?.message || cause.message || "Unable to generate the register report.");
+      setError(cause.response?.data?.message || cause.message || "Unable to generate the Day End report.");
       setReport(null);
     } finally { setLoading(false); }
-  }, [fromDate, toDate, reportLocation]);
+  }, [fromDate, toDate, reportLocation, cashCounterManager]);
+
+  const handleLinkOldTransactions = async () => {
+    setLinking(true);
+    setLinkNotice("");
+    setError("");
+    try {
+      const res = await axios.post("/api/method/moneygram.custom_pos.api.link_unlinked_transactions", {
+        warehouse: reportLocation && reportLocation !== "All Locations" ? reportLocation : null,
+      });
+      const cnt = res.data?.message?.linked_count || 0;
+      setLinkNotice(cnt > 0 ? `Linked ${cnt} transaction(s) to matching Opening Entries.` : "All matching transactions are already linked.");
+      await generate();
+    } catch (cause) {
+      setError(cause.response?.data?.message || cause.message || "Unable to link transactions.");
+    } finally {
+      setLinking(false);
+    }
+  };
 
   useEffect(() => { generate(); }, [generate]);
   const registers = report?.registers || [];
+  const unlinkedTransactions = report?.unlinked_transactions || [];
   const selected = registers.find(row => row.session === selectedSession);
   const moneyValue = value => Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+  const buildRegisterExport = () => {
+    const headers = [
+      "Open Register", "Opened At", "Location", "Teller", "Transactions",
+      "Opening FJD", "Closing FJD", "Close Register", "Closed At", "Status",
+    ];
+    const rows = registers.map(r => [
+      r.open_register || "—",
+      String(r.opened_at || r.business_date || "—"),
+      r.location || "—",
+      r.opened_by || "—",
+      r.transaction_count ?? 0,
+      moneyValue(r.opening_fjd),
+      r.closing_fjd == null ? "Open" : moneyValue(r.closing_fjd),
+      r.close_register || "Pending",
+      String(r.closed_at || "—"),
+      r.status || "—",
+    ]);
+    return { headers, rows };
+  };
+
+  const handleExportCSV = () => {
+    const { headers, rows } = buildRegisterExport();
+    exportToCSV(`Day_End_Report_${fromDate}_to_${toDate}`, headers, rows);
+  };
+  const handleExportExcel = () => {
+    const { headers, rows } = buildRegisterExport();
+    exportToExcel(`Day_End_Report_${fromDate}_to_${toDate}`, `Day End Report (${fromDate} to ${toDate})`, headers, rows);
+  };
+  const handleExportPDF = () => {
+    const { headers, rows } = buildRegisterExport();
+    exportToPDF(`Day End Report (${fromDate} to ${toDate})`, headers, rows, [
+      { label: "Location", value: report?.location || reportLocation || "All Locations" },
+      { label: "Registers", value: registers.length },
+      { label: "Date Range", value: `${fromDate} to ${toDate}` },
+    ]);
+  };
+
   return <div className="space-y-5">
     <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-      <div><p className="text-overline font-bold uppercase tracking-wider text-[#E00000]">Register day-end report</p><h2 className="mt-1 text-h2 font-bold text-gray-900">Open and Close Register activity</h2><p className="mt-1 text-sm text-gray-500">Select an opening-date range to review each register, its transactions, and consolidated currency stock.</p></div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-overline font-bold uppercase tracking-wider text-[#E00000]">Day end report</p>
+          <h2 className="mt-1 text-h2 font-bold text-gray-900">Opening &amp; Closing Register Activity</h2>
+          <p className="mt-1 text-sm text-gray-500">Review each Opening Entry with its connected Closing Entry, opening vs. closing balances, and all linked transactions.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {cashCounterManager && (
+            <button
+              type="button"
+              onClick={handleLinkOldTransactions}
+              disabled={linking || loading}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-xs font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              <RefreshCw size={13} className={linking ? "animate-spin" : ""} /> Find &amp; Link Transactions
+            </button>
+          )}
+          <ExportDropdown
+            onExportCSV={handleExportCSV}
+            onExportExcel={handleExportExcel}
+            onExportPDF={handleExportPDF}
+            disabled={!registers.length}
+          />
+        </div>
+      </div>
       <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-[1fr_1fr_1.4fr_auto] xl:items-end">
         <label className="text-overline font-bold uppercase tracking-wider text-gray-500">From date<input type="date" value={fromDate} onChange={event => setFromDate(event.target.value)} className="mt-1.5 w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm font-semibold normal-case text-gray-800 outline-none focus:border-[#E00000]" /></label>
         <label className="text-overline font-bold uppercase tracking-wider text-gray-500">To date<input type="date" value={toDate} onChange={event => setToDate(event.target.value)} className="mt-1.5 w-full rounded-xl border border-gray-200 px-3 py-2.5 text-sm font-semibold normal-case text-gray-800 outline-none focus:border-[#E00000]" /></label>
-        <label className="text-overline font-bold uppercase tracking-wider text-gray-500">Location<select value={reportLocation} onChange={event => setReportLocation(event.target.value)} className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm font-semibold normal-case text-gray-800 outline-none focus:border-[#E00000]"><option value="All Locations">All Locations</option>{allLocations.map(row => { const name = row.warehouse || row.name || row.warehouse_name; return <option key={name} value={name}>{name}</option>; })}</select></label>
+        <label className="text-overline font-bold uppercase tracking-wider text-gray-500">Location
+          <select value={reportLocation} onChange={event => setReportLocation(event.target.value)} className="mt-1.5 w-full rounded-xl border border-gray-200 bg-white px-3 py-2.5 text-sm font-semibold normal-case text-gray-800 outline-none focus:border-[#E00000]">
+            {cashCounterManager && <option value="All Locations">All Locations</option>}
+            {allLocations.map(row => { const name = row.warehouse || row.name || row.warehouse_name; return <option key={name} value={name}>{name}</option>; })}
+          </select>
+        </label>
         <button type="button" onClick={generate} disabled={loading} className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#E00000] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"><RefreshCw size={15} className={loading ? "animate-spin" : ""} /> Generate</button>
       </div>
+      {linkNotice && <p className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700">{linkNotice}</p>}
     </section>
 
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-700">{error}</div>}
-    {loading ? <section className="rounded-2xl border border-gray-200 bg-white"><ReportLoader label="Generating register report…" /></section> : report && <>
+    {loading ? <section className="rounded-2xl border border-gray-200 bg-white"><ReportLoader label="Generating Day End report…" /></section> : report && <>
       <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-        <div className="border-b border-gray-100 px-5 py-4"><h3 className="font-bold text-gray-900">Consolidated currency stock</h3><p className="mt-1 text-xs text-gray-500">Combined physical quantities and native-currency values for registers opened in the selected range.</p></div>
-        <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-sm"><thead className="bg-slate-100 text-left text-xs font-bold uppercase tracking-wider text-slate-600"><tr><th className="px-5 py-3">Currency</th><th className="px-5 py-3 text-right">Opening qty</th><th className="px-5 py-3 text-right">Opening value</th><th className="px-5 py-3 text-right">Closing qty</th><th className="px-5 py-3 text-right">Closing value</th></tr></thead><tbody className="divide-y divide-gray-100">{(report.consolidated_stock || []).map(row => <tr key={row.currency}><td className="px-5 py-3 font-black text-gray-900">{row.currency}</td><td className="px-5 py-3 text-right tabular-nums">{moneyValue(row.opening_quantity)}</td><td className="px-5 py-3 text-right font-bold tabular-nums text-blue-700">{row.currency} {moneyValue(row.opening_value)}</td><td className="px-5 py-3 text-right tabular-nums">{moneyValue(row.closing_quantity)}</td><td className="px-5 py-3 text-right font-bold tabular-nums text-violet-700">{row.currency} {moneyValue(row.closing_value)}</td></tr>)}</tbody></table>{!report.consolidated_stock?.length && <p className="p-8 text-center text-sm text-gray-500">No register currency stock was recorded in this range.</p>}</div>
+        <div className="border-b border-gray-100 px-5 py-4">
+          <h3 className="font-bold text-gray-900">Consolidated currency balance</h3>
+          <p className="mt-1 text-xs text-gray-500">Combined opening vs. closing balances across registers in the selected date range.</p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[650px] text-sm">
+            <thead className="bg-slate-100 text-left text-xs font-bold uppercase tracking-wider text-slate-600">
+              <tr>
+                <th className="px-5 py-3">Currency</th>
+                {!singleCurrencyMode && <th className="px-5 py-3 text-right">Opening qty</th>}
+                <th className="px-5 py-3 text-right">Opening balance</th>
+                {!singleCurrencyMode && <th className="px-5 py-3 text-right">Closing qty</th>}
+                <th className="px-5 py-3 text-right">Closing balance</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {(report.consolidated_stock || []).map(row => (
+                <tr key={row.currency}>
+                  <td className="px-5 py-3 font-black text-gray-900">{row.currency}</td>
+                  {!singleCurrencyMode && <td className="px-5 py-3 text-right tabular-nums">{moneyValue(row.opening_quantity)}</td>}
+                  <td className="px-5 py-3 text-right font-bold tabular-nums text-blue-700">{row.currency} {moneyValue(row.opening_value)}</td>
+                  {!singleCurrencyMode && <td className="px-5 py-3 text-right tabular-nums">{moneyValue(row.closing_quantity)}</td>}
+                  <td className="px-5 py-3 text-right font-bold tabular-nums text-violet-700">{row.currency} {moneyValue(row.closing_value)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!report.consolidated_stock?.length && <p className="p-8 text-center text-sm text-gray-500">No register balances were recorded in this range.</p>}
+        </div>
       </section>
 
       <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
-        <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4"><div><h3 className="font-bold text-gray-900">Registers</h3><p className="mt-1 text-xs text-gray-500">Select an Open Register to view its complete session report.</p></div><span className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-bold text-gray-600">{registers.length} records</span></div>
-        <div className="overflow-x-auto"><table className="w-full min-w-[950px] text-sm"><thead className="bg-gray-50 text-left text-xs font-bold uppercase tracking-wider text-gray-500"><tr><th className="px-5 py-3">Open Register</th><th className="px-5 py-3">Opened</th><th className="px-5 py-3">Location</th><th className="px-5 py-3">Teller</th><th className="px-5 py-3">Close Register</th><th className="px-5 py-3">Status</th><th className="px-5 py-3"></th></tr></thead><tbody className="divide-y divide-gray-100">{registers.map(row => <tr key={row.session} className={selectedSession === row.session ? "bg-red-50" : "hover:bg-gray-50"}><td className="px-5 py-3 font-black text-gray-900">{row.open_register || "—"}</td><td className="px-5 py-3 text-gray-600">{String(row.opened_at || row.business_date || "—")}</td><td className="px-5 py-3 font-medium text-gray-700">{row.location}</td><td className="px-5 py-3 text-gray-600">{row.opened_by || "—"}</td><td className="px-5 py-3">{row.close_register ? <span className="font-black text-gray-900">{row.close_register}</span> : <span className="rounded-full bg-red-50 px-2.5 py-1 text-xs font-bold text-red-700">Close Register required</span>}</td><td className="px-5 py-3 text-gray-600">{row.status}</td><td className="px-5 py-3 text-right"><button type="button" onClick={() => setSelectedSession(current => current === row.session ? "" : row.session)} className="font-bold text-[#E00000] hover:underline">{selectedSession === row.session ? "Hide report" : "View report"}</button></td></tr>)}</tbody></table>{!registers.length && <p className="p-10 text-center text-sm text-gray-500">No Open Register records were found for this date range and location.</p>}</div>
+        <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
+          <div>
+            <h3 className="font-bold text-gray-900">Opening &amp; Closing Registers</h3>
+            <p className="mt-1 text-xs text-gray-500">Each Opening Entry is linked to its Closing Entry, balances, and transactions. Click a row to inspect full details.</p>
+          </div>
+          <span className="rounded-lg bg-gray-100 px-3 py-1.5 text-xs font-bold text-gray-600">{registers.length} sessions</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1100px] text-sm">
+            <thead className="bg-gray-50 text-left text-xs font-bold uppercase tracking-wider text-gray-500">
+              <tr>
+                <th className="px-4 py-3">Open Register</th>
+                <th className="px-4 py-3">Location</th>
+                <th className="px-4 py-3">Teller</th>
+                <th className="px-4 py-3 text-center">Transactions</th>
+                <th className="px-4 py-3 text-right">Opening Balance (FJD)</th>
+                <th className="px-4 py-3 text-right">Closing Balance (FJD)</th>
+                <th className="px-4 py-3">Close Register</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3"></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {registers.map(row => (
+                <tr key={row.session} onClick={() => setSelectedSession(current => current === row.session ? "" : row.session)} className={`cursor-pointer ${selectedSession === row.session ? "bg-red-50" : "hover:bg-gray-50"}`}>
+                  <td className="px-4 py-3">
+                    <div className="font-black text-gray-900">{row.open_register || "—"}</div>
+                    <div className="text-[11px] text-gray-400">{String(row.opened_at || row.business_date || "—").split(".")[0]}</div>
+                  </td>
+                  <td className="px-4 py-3 font-medium text-gray-700">{row.location}</td>
+                  <td className="px-4 py-3 text-gray-600">{row.opened_by || "—"}</td>
+                  <td className="px-4 py-3 text-center">
+                    <span className="inline-flex items-center rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-800">
+                      {row.transaction_count ?? row.transactions?.length ?? 0} txns
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-right font-bold tabular-nums text-blue-700">FJD {moneyValue(row.opening_fjd)}</td>
+                  <td className="px-4 py-3 text-right font-bold tabular-nums text-violet-700">
+                    {row.closing_fjd == null ? <span className="text-gray-400 font-normal">—</span> : `FJD ${moneyValue(row.closing_fjd)}`}
+                  </td>
+                  <td className="px-4 py-3">
+                    {row.close_register
+                      ? <div><div className="font-black text-gray-900">{row.close_register}</div><div className="text-[11px] text-gray-400">{String(row.closed_at || "").split(".")[0]}</div></div>
+                      : <span className="rounded-full bg-red-50 px-2.5 py-1 text-xs font-bold text-red-700">Open / Pending close</span>}
+                  </td>
+                  <td className="px-4 py-3 text-gray-600">{row.status}</td>
+                  <td className="px-4 py-3 text-right">
+                    <button type="button" onClick={(e) => { e.stopPropagation(); setSelectedSession(current => current === row.session ? "" : row.session); }} className="font-bold text-[#E00000] hover:underline">
+                      {selectedSession === row.session ? "Hide report" : "View report"}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!registers.length && <p className="p-10 text-center text-sm text-gray-500">No Opening Register sessions were found for this date range and location.</p>}
+        </div>
       </section>
 
       {selected && <section className="space-y-5 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 pb-4"><div><p className="text-overline font-bold uppercase tracking-wider text-[#E00000]">Register session report</p><h3 className="mt-1 text-xl font-black text-gray-900">{selected.open_register}</h3><p className="mt-1 text-sm text-gray-500">{selected.location} · {selected.session}</p></div>{selected.close_required ? <span className="rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700">Close Register required</span> : <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">Closed with {selected.close_register}</span>}</div>
-        <div className="grid gap-3 md:grid-cols-2"><div className="rounded-xl border border-blue-200 bg-blue-50 p-4"><p className="text-xs font-bold uppercase tracking-wider text-blue-700">Open Register</p><p className="mt-1 font-black text-blue-950">{selected.open_register}</p><p className="mt-2 text-sm text-blue-900">{selected.opened_by} · {String(selected.opened_at || "—")}</p>{selected.open_remarks && <p className="mt-2 text-sm text-blue-800">Note: {selected.open_remarks}</p>}</div><div className={`rounded-xl border p-4 ${selected.close_required ? "border-red-200 bg-red-50" : "border-violet-200 bg-violet-50"}`}><p className={`text-xs font-bold uppercase tracking-wider ${selected.close_required ? "text-red-700" : "text-violet-700"}`}>Close Register</p>{selected.close_required ? <><p className="mt-1 font-black text-red-900">Closing has not been completed</p><p className="mt-2 text-sm text-red-700">Complete the Close Register to record the final physical cash.</p></> : <><p className="mt-1 font-black text-violet-950">{selected.close_register}</p><p className="mt-2 text-sm text-violet-900">{selected.closed_by} · {String(selected.closed_at || "—")}</p>{selected.close_remarks && <p className="mt-2 text-sm text-violet-800">Note: {selected.close_remarks}</p>}</>}</div></div>
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-100 pb-4">
+          <div>
+            <p className="text-overline font-bold uppercase tracking-wider text-[#E00000]">Register session report</p>
+            <h3 className="mt-1 text-xl font-black text-gray-900">{selected.open_register} → {selected.close_register || "Open"}</h3>
+            <p className="mt-1 text-sm text-gray-500">{selected.location} · Session {selected.session} · {selected.transaction_count ?? selected.transactions?.length ?? 0} linked transaction(s)</p>
+          </div>
+          {selected.close_required
+            ? <span className="rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700">Close Register pending</span>
+            : <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700">Closed with {selected.close_register}</span>}
+        </div>
 
-        <div><h4 className="mb-3 font-bold text-gray-900">Currency stock for this register</h4><div className="overflow-x-auto rounded-xl border border-gray-200"><table className="w-full min-w-[760px] text-sm"><thead className="bg-slate-100 text-left text-xs font-bold uppercase tracking-wider text-slate-600"><tr><th className="px-4 py-3">Currency</th><th className="px-4 py-3 text-right">Opening qty</th><th className="px-4 py-3 text-right">Opening value</th><th className="px-4 py-3 text-right">Closing qty</th><th className="px-4 py-3 text-right">Closing value</th><th className="px-4 py-3 text-right">Value movement</th></tr></thead><tbody className="divide-y divide-gray-100">{selected.currency_stock.map(row => <tr key={row.currency}><td className="px-4 py-3 font-black">{row.currency}</td><td className="px-4 py-3 text-right">{moneyValue(row.opening_quantity)}</td><td className="px-4 py-3 text-right font-bold text-blue-700">{row.currency} {moneyValue(row.opening_value)}</td><td className="px-4 py-3 text-right">{row.closing_quantity == null ? "—" : moneyValue(row.closing_quantity)}</td><td className="px-4 py-3 text-right font-bold text-violet-700">{row.closing_value == null ? "—" : `${row.currency} ${moneyValue(row.closing_value)}`}</td><td className={`px-4 py-3 text-right font-black ${Number(row.value_difference || 0) < 0 ? "text-red-700" : "text-emerald-700"}`}>{row.value_difference == null ? "—" : `${row.currency} ${moneyValue(row.value_difference)}`}</td></tr>)}</tbody></table></div></div>
+        <div className="grid gap-3 md:grid-cols-2">
+          <div className="rounded-xl border border-blue-200 bg-blue-50 p-4">
+            <p className="text-xs font-bold uppercase tracking-wider text-blue-700">Open Register</p>
+            <p className="mt-1 font-black text-blue-950">{selected.open_register}</p>
+            <p className="mt-2 text-sm text-blue-900">{selected.opened_by} · {String(selected.opened_at || "—").split(".")[0]}</p>
+            {selected.open_remarks && <p className="mt-2 text-sm text-blue-800">Note: {selected.open_remarks}</p>}
+          </div>
+          <div className={`rounded-xl border p-4 ${selected.close_required ? "border-red-200 bg-red-50" : "border-violet-200 bg-violet-50"}`}>
+            <p className={`text-xs font-bold uppercase tracking-wider ${selected.close_required ? "text-red-700" : "text-violet-700"}`}>Close Register</p>
+            {selected.close_required ? <>
+              <p className="mt-1 font-black text-red-900">Closing has not been completed</p>
+              <p className="mt-2 text-sm text-red-700">Complete the Close Register to record the final closing balance.</p>
+            </> : <>
+              <p className="mt-1 font-black text-violet-950">{selected.close_register}</p>
+              <p className="mt-2 text-sm text-violet-900">{selected.closed_by} · {String(selected.closed_at || "—").split(".")[0]}</p>
+              {selected.close_remarks && <p className="mt-2 text-sm text-violet-800">Note: {selected.close_remarks}</p>}
+            </>}
+          </div>
+        </div>
 
-        <div><h4 className="mb-3 font-bold text-gray-900">Transaction summary</h4><div className="overflow-x-auto rounded-xl border border-gray-200"><table className="w-full min-w-[800px] text-sm"><thead className="bg-gray-50 text-left text-xs font-bold uppercase tracking-wider text-gray-500"><tr><th className="px-4 py-3">Service</th><th className="px-4 py-3">Action</th><th className="px-4 py-3">Currency pair</th><th className="px-4 py-3 text-right">Transactions</th><th className="px-4 py-3 text-right">Foreign value</th><th className="px-4 py-3 text-right">FJD value</th></tr></thead><tbody className="divide-y divide-gray-100">{selected.activity_summary.map((row, index) => <tr key={`${row.category}-${row.action}-${index}`}><td className="px-4 py-3 font-bold">{row.category}</td><td className="px-4 py-3">{row.action}</td><td className="px-4 py-3 font-black">{row.from_currency} → {row.to_currency}</td><td className="px-4 py-3 text-right">{row.transactions}</td><td className="px-4 py-3 text-right">{moneyValue(row.foreign_value)}</td><td className="px-4 py-3 text-right font-bold">FJD {moneyValue(row.local_value)}</td></tr>)}</tbody></table>{!selected.activity_summary.length && <p className="p-6 text-center text-sm text-gray-500">No transactions are linked to this register session.</p>}</div></div>
+        <div>
+          <h4 className="mb-3 font-bold text-gray-900">Opening vs. Closing Balance (by Currency)</h4>
+          <div className="overflow-x-auto rounded-xl border border-gray-200">
+            <table className="w-full min-w-[700px] text-sm">
+              <thead className="bg-slate-100 text-left text-xs font-bold uppercase tracking-wider text-slate-600">
+                <tr>
+                  <th className="px-4 py-3">Currency</th>
+                  {!singleCurrencyMode && <th className="px-4 py-3 text-right">Opening qty</th>}
+                  <th className="px-4 py-3 text-right">Opening balance</th>
+                  {!singleCurrencyMode && <th className="px-4 py-3 text-right">Closing qty</th>}
+                  <th className="px-4 py-3 text-right">Closing balance</th>
+                  <th className="px-4 py-3 text-right">Net change</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {selected.currency_stock.map(row => (
+                  <tr key={row.currency}>
+                    <td className="px-4 py-3 font-black">{row.currency}</td>
+                    {!singleCurrencyMode && <td className="px-4 py-3 text-right">{moneyValue(row.opening_quantity)}</td>}
+                    <td className="px-4 py-3 text-right font-bold text-blue-700">{row.currency} {moneyValue(row.opening_value)}</td>
+                    {!singleCurrencyMode && <td className="px-4 py-3 text-right">{row.closing_quantity == null ? "—" : moneyValue(row.closing_quantity)}</td>}
+                    <td className="px-4 py-3 text-right font-bold text-violet-700">{row.closing_value == null ? "—" : `${row.currency} ${moneyValue(row.closing_value)}`}</td>
+                    <td className={`px-4 py-3 text-right font-black ${Number(row.value_difference || 0) < 0 ? "text-red-700" : "text-emerald-700"}`}>
+                      {row.value_difference == null ? "—" : `${Number(row.value_difference) >= 0 ? "+" : ""}${row.currency} ${moneyValue(row.value_difference)}`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
 
-        <div><h4 className="mb-3 font-bold text-gray-900">Transactions</h4><div className="overflow-x-auto rounded-xl border border-gray-200"><table className="w-full min-w-[1050px] text-sm"><thead className="bg-gray-50 text-left text-xs font-bold uppercase tracking-wider text-gray-500"><tr><th className="px-4 py-3">Transaction</th><th className="px-4 py-3">Service</th><th className="px-4 py-3">Action</th><th className="px-4 py-3">Currency pair</th><th className="px-4 py-3 text-right">Foreign value</th><th className="px-4 py-3 text-right">FJD value</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Created By</th><th className="px-4 py-3">Created</th></tr></thead><tbody className="divide-y divide-gray-100">{selected.transactions.map(row => <tr key={`${row.category}-${row.source_document}`}><td className="px-4 py-3 font-mono font-bold">{row.id}</td><td className="px-4 py-3 font-bold">{row.category}</td><td className="px-4 py-3">{row.action}</td><td className="px-4 py-3 font-black">{row.from_currency} → {row.to_currency}</td><td className="px-4 py-3 text-right">{moneyValue(row.foreign_value)}</td><td className="px-4 py-3 text-right font-bold">FJD {moneyValue(row.local_value)}</td><td className="px-4 py-3">{row.status}</td><td className="px-4 py-3">{row.created_by}</td><td className="px-4 py-3 text-gray-500">{String(row.created_at || "—")}</td></tr>)}</tbody></table>{!selected.transactions.length && <p className="p-6 text-center text-sm text-gray-500">No transactions are linked to this register session.</p>}</div></div>
+        <div>
+          <h4 className="mb-3 font-bold text-gray-900">Transaction summary</h4>
+          <div className="overflow-x-auto rounded-xl border border-gray-200">
+            <table className="w-full min-w-[800px] text-sm">
+              <thead className="bg-gray-50 text-left text-xs font-bold uppercase tracking-wider text-gray-500">
+                <tr>
+                  <th className="px-4 py-3">Service</th>
+                  <th className="px-4 py-3">Action</th>
+                  <th className="px-4 py-3">Currency pair</th>
+                  <th className="px-4 py-3 text-right">Transactions</th>
+                  <th className="px-4 py-3 text-right">Foreign value</th>
+                  <th className="px-4 py-3 text-right">FJD value</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {selected.activity_summary.map((row, index) => (
+                  <tr key={`${row.category}-${row.action}-${index}`}>
+                    <td className="px-4 py-3 font-bold">{row.category}</td>
+                    <td className="px-4 py-3">{row.action}</td>
+                    <td className="px-4 py-3 font-black">{row.from_currency} → {row.to_currency}</td>
+                    <td className="px-4 py-3 text-right font-bold">{row.transactions}</td>
+                    <td className="px-4 py-3 text-right">{moneyValue(row.foreign_value)}</td>
+                    <td className="px-4 py-3 text-right font-bold">FJD {moneyValue(row.local_value)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!selected.activity_summary.length && <p className="p-6 text-center text-sm text-gray-500">No transactions are linked to this register session.</p>}
+          </div>
+        </div>
+
+        <div>
+          <h4 className="mb-3 font-bold text-gray-900">Linked Transactions ({selected.transactions?.length || 0})</h4>
+          <div className="overflow-x-auto rounded-xl border border-gray-200">
+            <table className="w-full min-w-[1050px] text-sm">
+              <thead className="bg-gray-50 text-left text-xs font-bold uppercase tracking-wider text-gray-500">
+                <tr>
+                  <th className="px-4 py-3">Transaction</th>
+                  <th className="px-4 py-3">Service</th>
+                  <th className="px-4 py-3">Action</th>
+                  <th className="px-4 py-3">Currency pair</th>
+                  <th className="px-4 py-3 text-right">Foreign value</th>
+                  <th className="px-4 py-3 text-right">FJD value</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Created By</th>
+                  <th className="px-4 py-3">Created</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {selected.transactions.map(row => (
+                  <tr key={`${row.category}-${row.source_document}`}>
+                    <td className="px-4 py-3 font-mono font-bold">{row.id}</td>
+                    <td className="px-4 py-3 font-bold">{row.category}</td>
+                    <td className="px-4 py-3">{row.action}</td>
+                    <td className="px-4 py-3 font-black">{row.from_currency} → {row.to_currency}</td>
+                    <td className="px-4 py-3 text-right">{moneyValue(row.foreign_value)}</td>
+                    <td className="px-4 py-3 text-right font-bold">FJD {moneyValue(row.local_value)}</td>
+                    <td className="px-4 py-3">{row.status}</td>
+                    <td className="px-4 py-3">{row.created_by}</td>
+                    <td className="px-4 py-3 text-gray-500">{String(row.created_at || "—").split(".")[0]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!selected.transactions.length && <p className="p-6 text-center text-sm text-gray-500">No transactions are linked to this register session.</p>}
+          </div>
+        </div>
+      </section>}
+
+      {unlinkedTransactions.length > 0 && <section className="overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm">
+        <div className="border-b border-amber-100 bg-amber-50/70 px-5 py-4">
+          <h3 className="font-bold text-amber-950">Historical / Unlinked Transactions ({unlinkedTransactions.length})</h3>
+          <p className="mt-1 text-xs text-amber-800">Transactions in the selected date range with no active Opening Entry (for example, older records whose register entries were cleared or created before register tracking).</p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1050px] text-sm">
+            <thead className="bg-gray-50 text-left text-xs font-bold uppercase tracking-wider text-gray-500">
+              <tr>
+                <th className="px-4 py-3">Transaction</th>
+                <th className="px-4 py-3">Location</th>
+                <th className="px-4 py-3">Service</th>
+                <th className="px-4 py-3">Action</th>
+                <th className="px-4 py-3">Currency pair</th>
+                <th className="px-4 py-3 text-right">Foreign value</th>
+                <th className="px-4 py-3 text-right">FJD value</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3">Created</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100">
+              {unlinkedTransactions.map(row => (
+                <tr key={`unlinked-${row.category}-${row.source_document}`}>
+                  <td className="px-4 py-3 font-mono font-bold">{row.id}</td>
+                  <td className="px-4 py-3 text-gray-700">{row.warehouse || "—"}</td>
+                  <td className="px-4 py-3 font-bold">{row.category}</td>
+                  <td className="px-4 py-3">{row.action}</td>
+                  <td className="px-4 py-3 font-black">{row.from_currency} → {row.to_currency}</td>
+                  <td className="px-4 py-3 text-right">{moneyValue(row.foreign_value)}</td>
+                  <td className="px-4 py-3 text-right font-bold">FJD {moneyValue(row.local_value)}</td>
+                  <td className="px-4 py-3">{row.status}</td>
+                  <td className="px-4 py-3 text-gray-500">{String(row.created_at || "—").split(".")[0]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </section>}
     </>}
   </div>;
@@ -3239,14 +3626,15 @@ function StockTab({ warehouse, loginUser }) {
     if (countries.length > 0 && !active) setActive(countries[0]);
   }, [data]);
 
-  const currCode = CURRENCY_CODE[active] || active || "Currency";
-  const isFiji = active === "Fiji" || currCode === "FJD";
   const items = data[active];
+  const currCode = CURRENCY_CODE[active] || (/^[A-Z]{3}$/.test(items?.[0]?.item_code || "") ? items[0].item_code : "") || active || "Currency";
+  const isFiji = active === "Fiji" || currCode === "FJD";
   const total = totalQty(items);
   const positive = inStockQty(items);
   const inStockCount = items?.filter(i => (parseFloat(i.stock_qty) || 0) > 0).length ?? 0;
   const totalValueAmt = totalValue(items);
   const totalCurrValueAmt = totalCurrencyValue(items);
+  const singleItemMode = countries.length > 0 && countries.every((c) => (data[c] || []).every((i) => /^[A-Z]{3}$/.test(i.item_code)));
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -3426,9 +3814,13 @@ function StockTab({ warehouse, loginUser }) {
       ) : (
         <>
           {/* Stat cards */}
-          <div className="flex flex-wrap gap-3">
-            <StatCard label="Total Qty" value={total?.toLocaleString()} sub={`${currCode} · all denominations`} type="default" />
-            <StatCard label="In Stock" value={positive?.toLocaleString()} sub={`${inStockCount} denomination${inStockCount !== 1 ? "s" : ""}`} type="green" />
+          <div className={singleItemMode ? "max-w-sm" : "flex flex-wrap gap-3"}>
+            {!singleItemMode && (
+              <>
+                <StatCard label="Total Qty" value={total?.toLocaleString()} sub={`${currCode} · all denominations`} type="default" />
+                <StatCard label="In Stock" value={positive?.toLocaleString()} sub={`${inStockCount} denomination${inStockCount !== 1 ? "s" : ""}`} type="green" />
+              </>
+            )}
             <StatCard
               label="Total Value"
               value={
@@ -3450,7 +3842,7 @@ function StockTab({ warehouse, loginUser }) {
 
           {/* Active currency label */}
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <p className="text-xs font-bold tracking-widest uppercase text-[#E00000]">Denominations</p>
+            <p className="text-xs font-bold tracking-widest uppercase text-[#E00000]">{singleItemMode ? "Currency Stock" : "Denominations"}</p>
             <div className="flex items-center gap-3 flex-wrap">
               <span className="inline-flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-full px-3 py-1.5 text-xs text-gray-600 font-medium">
                 <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse flex-shrink-0" />
@@ -3493,17 +3885,21 @@ function StockTab({ warehouse, loginUser }) {
                 <tr className="bg-gray-50 border-b border-gray-200">
                   <th className="px-5 py-3 text-left text-[11px] font-bold uppercase tracking-widest text-gray-400 whitespace-nowrap">#</th>
                   <th className="px-5 py-3 text-left text-[11px] font-bold uppercase tracking-widest text-gray-400 whitespace-nowrap">Item Code</th>
-                  <th className="px-5 py-3 text-left text-[11px] font-bold uppercase tracking-widest text-gray-400 whitespace-nowrap">Denomination</th>
+                  <th className="px-5 py-3 text-left text-[11px] font-bold uppercase tracking-widest text-gray-400 whitespace-nowrap">{singleItemMode ? "Currency" : "Denomination"}</th>
                   <th className="px-5 py-3 text-left text-[11px] font-bold uppercase tracking-widest text-gray-400 whitespace-nowrap">Branch Location</th>
-                  <th className="px-5 py-3 text-right text-[11px] font-bold uppercase tracking-widest text-gray-400 whitespace-nowrap">Rate (FJD)</th>
-                  {!isFiji && (
+                  {!singleItemMode && (
+                    <th className="px-5 py-3 text-right text-[11px] font-bold uppercase tracking-widest text-gray-400 whitespace-nowrap">Rate (FJD)</th>
+                  )}
+                  {!singleItemMode && !isFiji && (
                     <th className="px-5 py-3 text-right text-[11px] font-bold uppercase tracking-widest text-gray-400 whitespace-nowrap">{currCode}</th>
                   )}
                   <th className="px-5 py-3 text-right text-[11px] font-bold uppercase tracking-widest text-gray-400 whitespace-nowrap">Item Value (FJD)</th>
                   {!isFiji && (
                     <th className="px-5 py-3 text-right text-[11px] font-bold uppercase tracking-widest text-gray-400 whitespace-nowrap">{currCode} Value</th>
                   )}
-                  <th className="px-5 py-3 text-right text-[11px] font-bold uppercase tracking-widest text-gray-400 whitespace-nowrap">Stock Qty</th>
+                  {!singleItemMode && (
+                    <th className="px-5 py-3 text-right text-[11px] font-bold uppercase tracking-widest text-gray-400 whitespace-nowrap">Stock Qty</th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -3522,15 +3918,19 @@ function StockTab({ warehouse, loginUser }) {
                       </td>
                       <td className="px-5 py-3.5 font-bold text-gray-800">{row.item_name}</td>
                       <td className="px-5 py-3.5 text-xs text-gray-400">{row.warehouse}</td>
-                      <td className="px-5 py-3.5 text-right"><QtyBadge qty={valRate} /></td>
-                      {!isFiji && (
+                      {!singleItemMode && (
+                        <td className="px-5 py-3.5 text-right"><QtyBadge qty={valRate} /></td>
+                      )}
+                      {!singleItemMode && !isFiji && (
                         <td className="px-5 py-3.5 text-right"><QtyBadge qty={attrVal} /></td>
                       )}
                       <td className="px-5 py-3.5 text-right"><QtyBadge qty={stVal} /></td>
                       {!isFiji && (
                         <td className="px-5 py-3.5 text-right"><QtyBadge qty={currVal} /></td>
                       )}
-                      <td className="px-5 py-3.5 text-right"><QtyBadge qty={row.stock_qty} /></td>
+                      {!singleItemMode && (
+                        <td className="px-5 py-3.5 text-right"><QtyBadge qty={row.stock_qty} /></td>
+                      )}
                     </tr>
                   );
                 })}
@@ -3538,15 +3938,19 @@ function StockTab({ warehouse, loginUser }) {
               <tfoot>
                 <tr className="bg-gray-50 border-t-2 border-[#E00000]/15">
                   <td colSpan={4} className="px-5 py-3 text-overline font-semibold uppercase tracking-wider text-brand-600">Total ({rawItems.length} items)</td>
-                  <td className="px-5 py-3 text-right text-caption text-gray-400 font-semibold">—</td>
-                  {!isFiji && (
+                  {!singleItemMode && (
+                    <td className="px-5 py-3 text-right text-caption text-gray-400 font-semibold">—</td>
+                  )}
+                  {!singleItemMode && !isFiji && (
                     <td className="px-5 py-3 text-right text-caption text-gray-400 font-semibold">—</td>
                   )}
                   <td className="px-5 py-3 text-right font-bold text-gray-900 tnum">{totalValueAmt?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                   {!isFiji && (
                     <td className="px-5 py-3 text-right font-bold text-[#E00000] tnum">{totalCurrValueAmt?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                   )}
-                  <td className="px-5 py-3 text-right font-bold text-gray-900 tnum">{total?.toLocaleString()}</td>
+                  {!singleItemMode && (
+                    <td className="px-5 py-3 text-right font-bold text-gray-900 tnum">{total?.toLocaleString()}</td>
+                  )}
                 </tr>
               </tfoot>
             </table>
@@ -3632,6 +4036,7 @@ export default function Reports() {
   const sectionLabel = {
     transactions: "Transaction Records",
     stock: "Currency Stock",
+    day_end: "Day End Report",
     cash_counter: "Cash Counter Records",
   };
 
@@ -3658,6 +4063,11 @@ export default function Reports() {
                 active={tab === "stock"}
                 onClick={() => setTab("stock")}
               />
+              <TabButton
+                label="Day End Report"
+                active={tab === "day_end"}
+                onClick={() => setTab("day_end")}
+              />
               {cashCounterManager && <TabButton label="Cash Counter" active={tab === "cash_counter"} onClick={() => setTab("cash_counter")} />}
             </div>
 
@@ -3675,6 +4085,9 @@ export default function Reports() {
             )}
             {tab === "stock" && (
               <StockTab warehouse={selectedWarehouse} loginUser={loginUser} />
+            )}
+            {tab === "day_end" && (
+              <RegisterDayEndTab warehouse={selectedWarehouse} warehouses={warehouses} cashCounterManager={cashCounterManager} />
             )}
             {tab === "cash_counter" && cashCounterManager && <CashCounterReportTab warehouse={selectedWarehouse} warehouses={warehouses} />}
 

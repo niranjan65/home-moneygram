@@ -40,6 +40,7 @@ async function fetchCountryDenomination(country) {
   if (!countryData) return null;
 
   return {
+    amountMode: Boolean(countryData.currency_amount_mode),
     currency: countryData.currency,
     symbol: countryData.symbol,
     flag: countryData.flag || "",

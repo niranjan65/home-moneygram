@@ -81,6 +81,7 @@ export function RbfComplianceSection({
       onAssessmentChange(null);
     }
     setFields(updates);
+    if (newPurpose) formContext?.clearErrors('rbf_purpose');
   };
 
   const prevPurposeRef = useRef(purpose);
@@ -495,6 +496,7 @@ export function RbfComplianceSection({
               disabled={disabled}
               onChange={event => handlePurposeChange(event.target.value)}
               className={selectStyle}
+              required
             >
               <option value="" className="text-muted bg-surface">Select Purpose of Transaction</option>
               {(config.purposes || []).map(item => (

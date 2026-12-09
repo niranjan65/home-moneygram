@@ -381,6 +381,7 @@ export default function VaultTransfer() {
     return allDenominationsData[selectedCountryObj.country] || null;
   }, [allDenominationsData, selectedCountryObj]);
 
+  const currencyAmountMode = Boolean(denominationsData?.currency_amount_mode);
   const notesList = denominationsData?.notes || [];
   const coinsList = denominationsData?.coins || [];
   const allItemsList = useMemo(() => [...notesList, ...coinsList], [notesList, coinsList]);
@@ -763,7 +764,7 @@ export default function VaultTransfer() {
               <div className="flex items-center justify-between pb-4 mb-6 border-b border-gray-100">
                 <div>
                   <h2 className="text-h3 font-bold text-gray-900 flex items-center gap-2">
-                    <span>Enter {selectedCurrency} Denominations</span>
+          <span>{currencyAmountMode ? `Enter ${selectedCurrency} Amount` : `Enter ${selectedCurrency} Denominations`}</span>
                     {transferMode === "BULK" && (
                       <span className="text-overline font-semibold px-2 py-0.5 rounded-md bg-gray-100 text-gray-600 uppercase">
                         Bulk Mode
@@ -893,7 +894,7 @@ export default function VaultTransfer() {
                                     max={maxAvail}
                                     value={count === 0 ? "" : count}
                                     placeholder="0"
-                                    onChange={(e) => handleCountChange(item.item_code, parseInt(e.target.value) || 0, maxAvail)}
+                                    onChange={(e) => handleCountChange(item.item_code, /^[A-Z]{3}$/.test(item.item_code) ? Number(e.target.value) || 0 : parseInt(e.target.value) || 0, maxAvail)}
                                     disabled={outOfStock}
                                     className="w-14 h-8 text-center text-body font-medium tnum rounded-lg border border-gray-200 focus:outline-none focus:ring-1 focus:ring-[#E00000]"
                                   />
@@ -997,7 +998,7 @@ export default function VaultTransfer() {
                                     max={maxAvail}
                                     value={count === 0 ? "" : count}
                                     placeholder="0"
-                                    onChange={(e) => handleCountChange(item.item_code, parseInt(e.target.value) || 0, maxAvail)}
+                                    onChange={(e) => handleCountChange(item.item_code, currencyAmountMode ? Number(e.target.value) || 0 : parseInt(e.target.value) || 0, maxAvail)}
                                     disabled={outOfStock}
                                     className="w-14 h-8 text-center text-body font-medium tnum rounded-lg border border-gray-200 focus:outline-none focus:ring-1 focus:ring-[#E00000]"
                                   />

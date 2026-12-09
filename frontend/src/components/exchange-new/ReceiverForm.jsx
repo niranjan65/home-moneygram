@@ -588,6 +588,7 @@ export const ReceiverForm = ({
         label: 'Forex Amount',
         isFilled: Number.isFinite(Number(sendAmount)) && Number(sendAmount) > 0,
       },
+      { fieldname: 'rbf_purpose', label: 'Purpose of Transaction', isFilled: Boolean(watchedValues.rbf_purpose?.trim?.()) },
     ];
 
     if (tinRequired) {
@@ -618,6 +619,8 @@ export const ReceiverForm = ({
       );
     }
 
+    const cityDone = fields.find(field => field.fieldname === 'city')?.isFilled ?? false;
+    const ticketNumberDone = fields.find(field => field.fieldname === 'flightNumber')?.isFilled ?? false;
     const totalCount = fields.length;
     const completedCount = fields.filter(f => f.isFilled).length;
     const missingFields = fields.filter(f => !f.isFilled);
@@ -628,6 +631,8 @@ export const ReceiverForm = ({
       fields,
       totalCount,
       completedCount,
+      cityDone,
+      ticketNumberDone,
       missingFields,
       isAllComplete,
       percent,
@@ -680,6 +685,8 @@ export const ReceiverForm = ({
     const payload = {
       completedCount: requiredFieldsInfo.completedCount,
       totalCount: requiredFieldsInfo.totalCount,
+      cityDone: requiredFieldsInfo.cityDone,
+      ticketNumberDone: requiredFieldsInfo.ticketNumberDone,
       requiredFieldsInfo,
       hasExpiredId,
       hasMissingComplianceDocs,
@@ -691,7 +698,7 @@ export const ReceiverForm = ({
       fjdTotal: Number(exchangeType === 'BUY' ? fjdSendAmount || 0 : exchangePreview?.rawAmount || 0),
     };
 
-    const key = `${payload.completedCount}|${payload.totalCount}|${payload.hasExpiredId}|${payload.hasMissingComplianceDocs}|${payload.customerVerified}|${payload.customerFirstInvalidField}|${payload.amountDone}|${payload.complianceDone}|${payload.docsDone}|${payload.fjdTotal}`;
+    const key = `${payload.completedCount}|${payload.totalCount}|${payload.cityDone}|${payload.ticketNumberDone}|${payload.hasExpiredId}|${payload.hasMissingComplianceDocs}|${payload.customerVerified}|${payload.customerFirstInvalidField}|${payload.amountDone}|${payload.complianceDone}|${payload.docsDone}|${payload.fjdTotal}`;
 
     if (key !== lastProgressRef.current) {
       lastProgressRef.current = key;
@@ -700,6 +707,8 @@ export const ReceiverForm = ({
   }, [
     requiredFieldsInfo.completedCount,
     requiredFieldsInfo.totalCount,
+    requiredFieldsInfo.cityDone,
+    requiredFieldsInfo.ticketNumberDone,
     hasExpiredId,
     hasMissingComplianceDocs,
     customerChecklist.isValid,
@@ -748,6 +757,12 @@ export const ReceiverForm = ({
     if (hasExpiredId) {
       methods.setError('id_expiry_date', { type: 'manual', message: `Cannot proceed: Customer ID expired on ${idExpiryStatus.formattedDate} (${idExpiryStatus.daysExpired} days ago). Expired IDs cannot be accepted.` });
       scrollToErrorField('id_expiry_date');
+      return;
+    }
+
+    if (!data.rbf_purpose?.trim()) {
+      methods.setError('rbf_purpose', { type: 'required', message: 'Please select a purpose of transaction.' });
+      scrollToErrorField('compliance');
       return;
     }
 
@@ -1122,7 +1137,13 @@ export const ReceiverForm = ({
 
           {/* SECTION 1: CURRENCY AND AMOUNT */}
           <div className="sec" id="section-currency-amount">
-            <h2 className="h"><span className="n">1</span>Currency and amount</h2>
+            <h2 className="h">
+              <span className="n">1</span>
+              Currency and amount
+              <span className="ml-auto shrink-0 rounded-full border border-brand-600/20 bg-danger-bg px-3 py-1 text-xs font-semibold text-brand-600">
+                {exchangeType === 'BUY' ? 'Buy Forex' : 'Sell Forex'}
+              </span>
+            </h2>
             <ExchangeSection
               exchangeType={exchangeType}
               availableCurrencies={availableCurrencies}
@@ -1264,6 +1285,7 @@ export const ReceiverForm = ({
                 rows={documentRows}
                 onChange={changeDocuments}
                 disabled={uploadLoading || stockLoading}
+                disableAutoFilledDelete
                 title="Identification Documents"
                 subtitle="Passport, ID or other document"
                 defaultDocumentNumber={methods.watch('idNumber') || methods.watch('id_number') || ''}
@@ -1288,6 +1310,11 @@ export const ReceiverForm = ({
                 hideCardHeader={true}
                 hideIdentityScreening={true}
               />
+              {methods.formState.errors.rbf_purpose && (
+                <p role="alert" className="mt-2 text-label text-danger">
+                  {methods.formState.errors.rbf_purpose.message}
+                </p>
+              )}
             </div>
           </div>
 
@@ -1325,7 +1352,7 @@ export const ReceiverForm = ({
               senderInfo={senderInfo}
               receiverInfo={receiverInfo}
               exchangeType={exchangeType}
-              sendAmount={fjdSendAmount}
+              sendAmount={sendAmount}
               receiverGets={exchangePreview?.rawAmount ?? 0}
               denomLoading={denomLoading}
               denomError={denomLoadError}

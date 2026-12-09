@@ -170,6 +170,7 @@ export default function Stocks() {
   const zeroCount    = items?.filter(i => i.stock_qty === 0).length;
   const inStockCount = items?.filter(i => i.stock_qty > 0).length;
   const totalValuecount = totalValue(items);
+  const singleItemMode = countries.length > 0 && countries.every((c) => (data[c] || []).every((i) => /^[A-Z]{3}$/.test(i.item_code)));
 
   return (
     <div>
@@ -281,16 +282,20 @@ export default function Stocks() {
           <p className="text-overline font-semibold tracking-wider uppercase text-[#E00000]">Summary</p>
 
           {/* Stat cards */}
-          <div className="flex flex-wrap gap-3">
-            <StatCard label="Total Qty"  value={total?.toLocaleString()}    sub={`${CURRENCY_CODE[active]} · all denominations`} type="default" />
-            <StatCard label="In Stock"   value={positive?.toLocaleString()} sub={`${inStockCount} denomination${inStockCount !== 1 ? "s" : ""}`} type="green" />
-              <StatCard
-                label="Total Value"
-                value={totalValuecount?.toLocaleString()}
-                suffix={CURRENCY_CODE[active] ? `(${CURRENCY_CODE[active]})` : ""}
-                sub="total worth"
-                type="default"
-              />
+          <div className={singleItemMode ? "max-w-sm" : "flex flex-wrap gap-3"}>
+            {!singleItemMode && (
+              <>
+                <StatCard label="Total Qty"  value={total?.toLocaleString()}    sub={`${CURRENCY_CODE[active]} · all denominations`} type="default" />
+                <StatCard label="In Stock"   value={positive?.toLocaleString()} sub={`${inStockCount} denomination${inStockCount !== 1 ? "s" : ""}`} type="green" />
+              </>
+            )}
+            <StatCard
+              label="Total Value"
+              value={totalValuecount?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              suffix={CURRENCY_CODE[active] || items?.[0]?.item_code ? `(${CURRENCY_CODE[active] || items?.[0]?.item_code})` : ""}
+              sub={singleItemMode ? "single currency stock value" : "total worth"}
+              type="default"
+            />
           </div>
 
           {/* Divider */}
@@ -298,7 +303,7 @@ export default function Stocks() {
 
           {/* Section label + active indicator */}
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <p className="text-overline font-semibold tracking-wider uppercase text-[#E00000]">Denominations</p>
+            <p className="text-overline font-semibold tracking-wider uppercase text-[#E00000]">{singleItemMode ? "Currency Stock" : "Denominations"}</p>
             <span className="inline-flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-full px-3 py-1.5 text-caption text-gray-600 font-medium">
               <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse flex-shrink-0" />
               <span className="font-semibold text-gray-900">{active}</span>
@@ -320,7 +325,7 @@ export default function Stocks() {
                 <tr className="bg-surface-alt border-b border-line">
                   <th className="px-5 py-3 text-left text-overline font-semibold uppercase tracking-wider text-muted w-10">#</th>
                   <th className="px-5 py-3 text-left text-overline font-semibold uppercase tracking-wider text-muted">Item Code</th>
-                  <th className="px-5 py-3 text-left text-overline font-semibold uppercase tracking-wider text-muted">Denomination</th>
+                  <th className="px-5 py-3 text-left text-overline font-semibold uppercase tracking-wider text-muted">{singleItemMode ? "Currency" : "Denomination"}</th>
                   <th className="px-5 py-3 text-left text-overline font-semibold uppercase tracking-wider text-muted hidden sm:table-cell">Warehouse</th>
                   <th className="px-5 py-3 text-left text-overline font-semibold uppercase tracking-wider text-muted">Rate</th>
                   <th className="px-5 py-3 text-left text-overline font-semibold uppercase tracking-wider text-muted">Item Value</th>

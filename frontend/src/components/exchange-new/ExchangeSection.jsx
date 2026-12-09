@@ -28,13 +28,8 @@ export const ExchangeSection = ({
   exchangePreview,
   onAmountBlur,
 }) => {
-  const { register, setValue, formState: { errors } } = useFormContext();
+  const { register, formState: { errors } } = useFormContext();
   const FJD = { code: 'FJD', symbol: 'FJ$' };
-
-  const exchangeTypes = [
-    { key: 'BUY', label: 'Buy Forex', Icon: TrendingUp },
-    { key: 'SELL', label: 'Sell Forex', Icon: ArrowLeftRight },
-  ];
 
   const currentRateDisplay =
     effectiveRate ||

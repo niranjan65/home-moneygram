@@ -1050,6 +1050,7 @@ export const ReceiverForm = ({
                 rows={documentRows}
                 onChange={changeDocuments}
                 disabled={uploadLoading || stockLoading}
+                disableAutoFilledDelete
                 title="Identification Documents"
                 subtitle="Government ID, passport & supporting identity documents"
               />
@@ -1142,7 +1143,7 @@ export const ReceiverForm = ({
               senderInfo={senderInfo}
               receiverInfo={receiverInfo}
               exchangeType={exchangeType}
-              sendAmount={fjdSendAmount}
+              sendAmount={sendAmount}
               receiverGets={exchangePreview?.rawAmount ?? 0}
               denomLoading={denomLoading}
               denomError={denomLoadError}

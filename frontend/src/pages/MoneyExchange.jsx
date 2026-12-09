@@ -488,8 +488,9 @@ const MoneyExchange = () => {
       }
 
 
-      const localAmount = transferPayload.exchangeType === 'BUY' ? transferPayload.sendAmount : transferPayload.receiverGets;
-      const foreignAmount = transferPayload.exchangeType === 'BUY' ? transferPayload.receiverGets : transferPayload.sendAmount;
+      // Both forms enter foreign currency and calculate the FJD result.
+      const localAmount = transferPayload.receiverGets;
+      const foreignAmount = transferPayload.sendAmount;
 
       const apiPayload = {
         data: {

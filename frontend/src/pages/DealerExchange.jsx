@@ -12,6 +12,7 @@ import { ExchangeProvider } from '../context/ExchangeContext';
 import { useERPNextRates } from '../hooks/useERPNextRates';
 import { useUser } from '../context/UserContext';
 import { useSettings } from '../context/SettingsContext';
+import { useCurrencyStockMode } from '../hooks/useCurrencyStockMode';
 import { useERPFileUpload } from '../hooks/useERPFileUpload';
 import { useDispatch } from 'react-redux';
 import { setIsDealer } from '../store/exchangeSlice';
@@ -65,6 +66,7 @@ const DealerExchange = () => {
 
   const loginUser = useUser();
   const { selectedWarehouse } = useSettings();
+  const { enabled: singleCurrencyMode } = useCurrencyStockMode();
   const [summaryChange, setHandleSumamryChange] = useState();
 
   const [currentStep, setCurrentStep] = useState(() => {
@@ -491,8 +493,8 @@ const DealerExchange = () => {
         }
       }
 
-      const localAmount = transferPayload.exchangeType === 'BUY' ? transferPayload.sendAmount : transferPayload.receiverGets;
-      const foreignAmount = transferPayload.exchangeType === 'BUY' ? transferPayload.receiverGets : transferPayload.sendAmount;
+      const localAmount = transferPayload.receiverGets;
+      const foreignAmount = transferPayload.sendAmount;
 
       let formattedDob = transferPayload.dateOfBirth || '';
       if (transferPayload.dateOfBirth instanceof Date) {
@@ -1031,6 +1033,7 @@ const DealerExchange = () => {
                       </span>
                       <span className="text-ink group-hover:text-success transition-colors font-medium">Supporting documents</span>
                     </div>
+{!singleCurrencyMode && (
                     <div
                       className="chk cursor-pointer select-none transition-all hover:bg-surface-alt p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
                       role="button"
@@ -1044,6 +1047,7 @@ const DealerExchange = () => {
                       </span>
                       <span className="text-ink group-hover:text-success transition-colors font-medium">Cash denomination</span>
                     </div>
+)}
                   </div>}
 
                   {/* Security badge at bottom of right sidebar */}

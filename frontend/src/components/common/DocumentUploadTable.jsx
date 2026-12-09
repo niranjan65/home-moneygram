@@ -100,6 +100,7 @@ export default function DocumentUploadTable({
   onChange,
   disabled = false,
   hideHeader = false,
+  disableAutoFilledDelete = false,
   title = 'Identification Documents',
   subtitle = 'Passport, ID or other supporting identity document',
   defaultDocumentNumber = '',
@@ -531,16 +532,16 @@ export default function DocumentUploadTable({
 
                         {row.document_number && (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-caption font-mono font-semibold bg-success-bg text-success-fg">
-                            <Hash size={11} />
+                            <span>ID No:</span>&nbsp;
                             {row.document_number}
                           </span>
                         )}
 
-                        {isAutoFilledDoc && (
+                        {/* {isAutoFilledDoc && (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-full text-caption font-semibold bg-info-bg text-info-fg border border-info-border">
                             Autofilled
                           </span>
-                        )}
+                        )} */}
 
                         {rowExpiry.isExpired ? (
                           <span className="doc-chip err !h-6 !text-caption !px-2.5 animate-pulse font-semibold">
@@ -634,20 +635,21 @@ export default function DocumentUploadTable({
                       </button>
                     )}
 
-                    {/* Delete button - always available to delete and add a new one */}
-                    <button
-                      type="button"
-                      disabled={disabled}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        handleRemoveRow(index);
-                      }}
-                      className="p-2 rounded-lg border border-line text-muted hover:text-danger-fg hover:border-danger-border hover:bg-danger-bg transition-colors cursor-pointer shadow-2xs"
-                      title={isAutoFilledDoc ? "Remove autofilled document to add new" : "Remove Document"}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    {!(disableAutoFilledDelete && isAutoFilledDoc) && (
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleRemoveRow(index);
+                        }}
+                        className="p-2 rounded-lg border border-line text-muted hover:text-danger-fg hover:border-danger-border hover:bg-danger-bg transition-colors cursor-pointer shadow-2xs"
+                        title={isAutoFilledDoc ? "Remove autofilled document to add new" : "Remove Document"}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                   </div>
                 </div>
               );

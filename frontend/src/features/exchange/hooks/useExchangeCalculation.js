@@ -1,8 +1,10 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
 
 // FJD smallest circulating coin is 5 cents — round to nearest 0.05
-export const roundTo5Cents = (amount) =>
-  Math.round(Math.round(amount * 100) / 5) * 0.05;
+export const roundTo5Cents = (amount) => {
+  const cents = Math.round(Number((Number(amount) * 100).toFixed(6)));
+  return Number((Math.round(cents / 5) * 0.05).toFixed(2));
+};
 
 export const useExchangeCalculation = ({
   availableCurrencies,
@@ -108,12 +110,10 @@ export const useExchangeCalculation = ({
     };
   }, [effectiveRate, sendAmount, exchangeType]);
 
-  // For BUY: the FJD sendAmount is entered by the user — round it to 5 cents
-  // for use as the denomination panel target.
+  // Both BUY and SELL enter foreign currency and compute the rounded FJD total.
   const fjdSendAmount = useMemo(() => {
-    if (!sendAmount || sendAmount <= 0) return 0;
-    return exchangeType === 'BUY' ? roundTo5Cents(parseFloat(sendAmount)) : parseFloat(sendAmount);
-  }, [sendAmount, exchangeType]);
+    return exchangePreview?.rawAmount ?? 0;
+  }, [exchangePreview]);
 
   // Trigger onSummaryChange whenever inputs change
   useEffect(() => {

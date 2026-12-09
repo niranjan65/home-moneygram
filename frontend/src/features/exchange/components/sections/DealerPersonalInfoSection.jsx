@@ -491,11 +491,6 @@ export const DealerPersonalInfoSection = ({
   };
 
   const trimmedSearchQuery = searchQuery.trim();
-  const isSearchMatchingSelected = Boolean(
-    selectedDealer &&
-    trimmedSearchQuery &&
-    trimmedSearchQuery.toLowerCase() === getDealerDisplayName(selectedDealer).trim().toLowerCase()
-  );
   const canPopulateFromSearch = Boolean(
     /\p{L}/u.test(trimmedSearchQuery) ||
     trimmedSearchQuery.replace(/\D/g, '').length > 0
@@ -503,12 +498,10 @@ export const DealerPersonalInfoSection = ({
   const showAddFromSearch = Boolean(
     trimmedSearchQuery &&
     !dealersLoading &&
-    visibleDealers.length === 0 &&
-    !isSearchMatchingSelected &&
     canPopulateFromSearch
   );
 
-  // Populate name fields or phone number from the search bar when no dealer matches
+  // Populate name fields or phone number from the search bar
   const handleAddFromSearch = () => {
     const trimmed = searchQuery.trim();
     if (!trimmed) return;

@@ -861,7 +861,7 @@ const MoneyExchangeNew = () => {
       exchangeRate: 0.02,
       receiverGets: 920.00,
       receiverCurrency: 'EUR',
-      exchangeType: 'BUY',
+      exchangeType: requestedExchangeType.toUpperCase() || 'BUY',
     });
 
     // Clear transfer data

@@ -9,7 +9,9 @@ import { useUser } from "../context/UserContext";
 import { getCustomerById, createCustomer, updateCustomer, fetchNewCustomerId, updateCustomerRiskLevel } from "../features/exchange/api/customer";
 import { fetchCustomerLastTransaction, extractMoneyTransferPrefill } from "../features/exchange/api/lastTransaction";
 import DocumentUploadTable from "../components/money-transfer-new/DocumentUploadTable";
+import { ExchangeProgressAccordionComponent as ExchangeProgressAccordion, transferProgressSections } from "../components/exchange-new/ExchangeProgressAccordion";
 import TransactionTabBar from "../components/common/TransactionTabBar";
+import { SanctionMatchModal } from "../components/sanctions/SanctionMatchModal";
 import BoardRatesBar from "../components/common/BoardRatesBar";
 import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
@@ -1166,6 +1168,86 @@ const MoneyTransferNew = () => {
   const [customerFound, setCustomerFound] = useState(false);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [customerSearchQuery, setCustomerSearchQuery] = useState("");
+  const [sanctionScreening, setSanctionScreening] = useState(null);
+  const [sanctionLoading, setSanctionLoading] = useState(false);
+  const [showSanctionModal, setShowSanctionModal] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const customerId = selectedCustomer?.name || selectedCustomer?.custom_customer_id || selectedCustomer?.customer_id;
+    const timer = setTimeout(async () => {
+      try {
+        let data = null;
+        if (customerId) {
+          if (!cancelled) setSanctionLoading(true);
+          const res = await fetch(
+            `/api/method/moneygram.sanctions.service.preview?customer=${encodeURIComponent(customerId)}`
+          );
+          if (res.ok) {
+            const json = await res.json();
+            data = json?.message || null;
+          }
+        } else {
+          const combinedName = (form.full_name || `${form.first_name || ""} ${form.last_name || ""}`).trim();
+          if (combinedName.length < 3) {
+            if (!cancelled) {
+              setSanctionLoading(false);
+              setSanctionScreening(null);
+              setForm((prev) => ({ ...prev, sanction_list_id: "" }));
+            }
+            return;
+          }
+          if (!cancelled) setSanctionLoading(true);
+          const isPassport = String(form.government_id || "").toLowerCase().includes("passport");
+          const subject = {
+            name: combinedName,
+            date_of_birth: form.date_of_birth || undefined,
+            nationality: form.nationality || undefined,
+            passport_number: isPassport ? form.id_number || undefined : undefined,
+            national_id_number: !isPassport ? form.id_number || undefined : undefined,
+          };
+          const res = await fetch("/api/method/moneygram.sanctions.service.preview_subject", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              ...(window.csrf_token ? { "X-Frappe-CSRF-Token": window.csrf_token } : {}),
+            },
+            body: JSON.stringify({ subject }),
+          });
+          if (res.ok) {
+            const json = await res.json();
+            data = json?.message || null;
+          }
+        }
+
+        if (cancelled) return;
+        setSanctionScreening(data);
+        const topMatch = data?.matches?.[0];
+        setForm((prev) => ({
+          ...prev,
+          sanction_list_id: topMatch ? (topMatch.name || topMatch.reference_number || "") : "",
+        }));
+      } catch {
+        // Non-blocking preview: ignore network errors
+      } finally {
+        if (!cancelled) setSanctionLoading(false);
+      }
+    }, customerId ? 0 : 450);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    selectedCustomer,
+    form.first_name,
+    form.last_name,
+    form.full_name,
+    form.date_of_birth,
+    form.nationality,
+    form.government_id,
+    form.id_number,
+  ]);
   const [customerImageFile, setCustomerImageFile] = useState(null);
   const [customerImageUrl, setCustomerImageUrl] = useState("");
   const [phoneCountry, setPhoneCountry] = useState("FJ");
@@ -4064,6 +4146,7 @@ const MoneyTransferNew = () => {
       <span className="lbl">Foreign Amount</span>
       <CurrencyInput
         id={inputId}
+        maxDecimals={2}
         className={`inp ${fieldErrors?.foreign_amount ? "!border-danger ring-1 ring-danger" : ""}`}
         value={form.foreign_amount ?? ""}
         onChange={(e) => handleChange("foreign_amount", e.target.value)}
@@ -4287,9 +4370,10 @@ const MoneyTransferNew = () => {
                 <CurrencyInput
                   {...commonProps}
                   placeholder="0.00"
+                  maxDecimals={2}
                   className={getInputStyle(
                     field.fieldname,
-                    "pl-14 text-amount font-bold text-ink placeholder:text-muted py-3.5 bg-white border-2 border-red-200 focus:border-[#E00000] focus:ring-4 focus:ring-red-100 tnum"
+                    "fjd-input pl-14 text-amount font-bold text-ink placeholder:text-muted py-3.5 bg-white border-2 border-red-200 focus:border-[#E00000] focus:ring-4 focus:ring-red-100 tnum"
                   )}
                   autoComplete="one-time-code"
                   data-lpignore="true"
@@ -4900,6 +4984,8 @@ const MoneyTransferNew = () => {
                     </span>
                     <CurrencyInput
                       id="input-transfer-amount"
+                      ignoreLimits={false}
+                      maxDecimals={2}
                       className="inp"
                       style={{ height: "64px", fontSize: "28px", fontWeight: 700 }}
                       value={form.amount || ""}
@@ -5020,12 +5106,85 @@ const MoneyTransferNew = () => {
                         <button
                           type="button"
                           onClick={() => clearCustomerDetails()}
-                          className="shrink-0 font-bold text-emerald-700 hover:text-emerald-900 underline cursor-pointer"
+                          className="text-emerald-700 hover:text-emerald-900 font-semibold shrink-0"
                         >
                           Clear
                         </button>
                       </div>
                     )}
+                    <SanctionMatchModal
+                      open={showSanctionModal}
+                      match={sanctionScreening?.matches?.[0]}
+                      onClose={() => setShowSanctionModal(false)}
+                    />
+
+                    {sanctionLoading && (
+                      <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+                        Matching with UN sanction list...
+                      </div>
+                    )}
+                    <SanctionMatchModal
+                      open={showSanctionModal}
+                      match={sanctionScreening?.matches?.[0]}
+                      onClose={() => setShowSanctionModal(false)}
+                    />
+
+                    {!sanctionLoading && sanctionScreening && (!sanctionScreening.matches || sanctionScreening.matches.length === 0) && (
+                      <div className="mt-2 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-900">
+                        No UN sanction list match found.
+                      </div>
+                    )}
+                    <SanctionMatchModal
+                      open={showSanctionModal}
+                      match={sanctionScreening?.matches?.[0]}
+                      onClose={() => setShowSanctionModal(false)}
+                    />
+
+                    {!sanctionLoading && sanctionScreening?.matches?.length > 0 && (
+                      <div className="mt-2 rounded-lg border border-red-300 bg-red-50 p-3 text-red-900">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-semibold">
+                            UN Sanction List Warning ({sanctionScreening.matches[0].risk_level || "MATCH"})
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-[11px] font-mono bg-red-100 px-2 py-0.5 rounded">
+                              {sanctionScreening.matches[0].reference_number || sanctionScreening.matches[0].name}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setShowSanctionModal(true)}
+                              className="rounded-md bg-red-700 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-800 cursor-pointer"
+                            >
+                              View Details
+                            </button>
+                          </div>
+                        </div>
+                        <p className="mt-1 text-xs text-red-800">
+                          Matched: <strong>{sanctionScreening.matches[0].primary_name}</strong>
+                          {sanctionScreening.matches[0].match_reasons?.length
+                            ? ` (${sanctionScreening.matches[0].match_reasons.join(", ")})`
+                            : ""}
+                        </p>
+                        <div className="mt-2">
+                          <label className="block text-xs font-semibold text-red-900 mb-1">
+                            Sanction Remarks
+                          </label>
+                          <textarea
+                            rows={2}
+                            placeholder="Enter sanction remarks..."
+                            value={form.sanction_remarks || ""}
+                            onChange={(e) => handleChange("sanction_remarks", e.target.value)}
+                            disabled={isFormLocked}
+                            className="w-full rounded-lg border border-red-300 bg-white px-3 py-2 text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-400"
+                          />
+                        </div>
+                      </div>
+                    )}
+                    <SanctionMatchModal
+                      open={showSanctionModal}
+                      match={sanctionScreening?.matches?.[0]}
+                      onClose={() => setShowSanctionModal(false)}
+                    />
                   </div>
 
                   {/* Individual Name Part Fields (Letters & Spaces only) */}
@@ -5593,112 +5752,32 @@ const MoneyTransferNew = () => {
               </div>
 
               {/* CARD 3: READY TO SUBMIT */}
-              <div className="card" style={{ padding: "24px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "14px", marginBottom: "8px" }}>
-                  <strong>Ready to submit</strong>
-                  <span style={{ color: "#4A5160" }}>{requiredFieldsInfo.completedCount} of {requiredFieldsInfo.totalCount} fields</span>
-                </div>
-
-                <div style={{ height: "8px", borderRadius: "8px", background: "#E3E6EB", marginBottom: "12px", overflow: "hidden" }}>
-                  <div
-                    style={{
-                      width: `${requiredFieldsInfo.percent}%`,
-                      height: "8px",
-                      borderRadius: "8px",
-                      background: idExpiryStatus.isExpired ? "#C8102E" : "#0B7A44",
-                      transition: "width .3s ease"
-                    }}
-                  />
-                </div>
-
-                <div
-                  className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => scrollToErrorField(customerInfoChecklist.firstInvalidField || 'first_name')}
-                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToErrorField(customerInfoChecklist.firstInvalidField || 'first_name')}
-                  title="Jump to Customer Information"
-                >
-                  <span className={`dot ${customerInfoChecklist.isValid ? "" : "o"}`}>
-                    {customerInfoChecklist.isValid ? "✓" : ""}
-                  </span>
-                  <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Customer Information</span>
-                </div>
-
-                <div
-                  className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => scrollToErrorField('amount')}
-                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToErrorField('amount')}
-                  title="Jump to Transfer details"
-                >
-                  <span className={`dot ${form.amount && /^\d{8}$/.test(String(form.reference_number || "").trim()) ? "" : "o"}`}>
-                    {(form.amount && /^\d{8}$/.test(String(form.reference_number || "").trim())) ? "✓" : ""}
-                  </span>
-                  <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Transfer details</span>
-                </div>
-
-                <div
-                  className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => scrollToErrorField(form.transfer_type === "Receive" ? "sender_name" : "beneficiary_name")}
-                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToErrorField(form.transfer_type === "Receive" ? "sender_name" : "beneficiary_name")}
-                  title={form.transfer_type === "Receive" ? "Jump to Sender details" : "Jump to Receiver details"}
-                >
-                  <span className={`dot ${(form.transfer_type === "Receive" ? Boolean(form.sender_name && String(form.sender_name).trim()) : Boolean(form.beneficiary_name && String(form.beneficiary_name).trim())) ? "" : "o"}`}>
-                    {(form.transfer_type === "Receive" ? Boolean(form.sender_name && String(form.sender_name).trim()) : Boolean(form.beneficiary_name && String(form.beneficiary_name).trim())) ? "✓" : ""}
-                  </span>
-                  <span className="group-hover:text-[#0B7A44] transition-colors font-medium">
-                    {form.transfer_type === "Receive" ? "Sender details" : "Receiver details"}
-                  </span>
-                </div>
-
-                <div
-                  className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => scrollToErrorField('rbf_purpose')}
-                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToErrorField('rbf_purpose')}
-                  title="Jump to Purpose of Transaction"
-                >
-                  <span className={`dot ${form.rbf_purpose && String(form.rbf_purpose).trim() ? "" : "o"}`}>
-                    {form.rbf_purpose && String(form.rbf_purpose).trim() ? "✓" : ""}
-                  </span>
-                  <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Purpose of transaction</span>
-                </div>
-
-                <div
-                  className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => scrollToErrorField('documents')}
-                  onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToErrorField('documents')}
-                  title="Jump to Compliance documents"
-                >
-                  <span className={`dot ${hasMissingComplianceDocs || isComplianceEmpty ? "o" : ""}`}>
-                    {!hasMissingComplianceDocs && !isComplianceEmpty ? "✓" : ""}
-                  </span>
-                  <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Compliance documents</span>
-                </div>
-
-                {Boolean(form.enable_currency_denomination) && (
-                  <div
-                    className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => scrollToErrorField('currency_denomination')}
-                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToErrorField('currency_denomination')}
-                    title="Jump to Cash denomination"
-                  >
-                    <span className={`dot ${denomStatusRef.current?.isBalanced ? "" : "o"}`}>
-                      {denomStatusRef.current?.isBalanced ? "✓" : ""}
-                    </span>
-                    <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Cash denomination</span>
-                  </div>
-                )}
-              </div>
+              <ExchangeProgressAccordion
+                sections={transferProgressSections}
+                onNavigate={({ fieldname }) => scrollToErrorField(fieldname)}
+                exchangeType={form.transfer_type || "Send"}
+                progressInfo={(() => {
+                  const fieldFilledStates = {};
+                  (requiredFieldsInfo.fields || []).forEach((f) => {
+                    if (f?.fieldname) fieldFilledStates[f.fieldname] = Boolean(f.isFilled);
+                  });
+                  const complianceDocsRequired = Boolean(
+                    (complianceAssessment?.required_documents?.length || 0) > 0 || hasMissingComplianceDocs
+                  );
+                  if (complianceDocsRequired) {
+                    fieldFilledStates.complianceDocs = !hasMissingComplianceDocs;
+                  }
+                  const extraComplianceTotal = complianceDocsRequired ? 1 : 0;
+                  const extraComplianceDone = complianceDocsRequired && !hasMissingComplianceDocs ? 1 : 0;
+                  return {
+                    completedCount: requiredFieldsInfo.completedCount + extraComplianceDone,
+                    totalCount: requiredFieldsInfo.totalCount + extraComplianceTotal,
+                    complianceDocsRequired,
+                    singleCurrencyMode: !Boolean(form.enable_currency_denomination),
+                    fieldFilledStates,
+                  };
+                })()}
+              />
             </aside>
           </div>
         </div>

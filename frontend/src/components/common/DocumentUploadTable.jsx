@@ -833,7 +833,23 @@ export default function DocumentUploadTable({
                       max={formatLocalDate(new Date())}
                       value={issueDate}
                       disabled={isSubmitting}
-                      onChange={(e) => setIssueDate(e.target.value)}
+                      onChange={(e) => {
+                        const selected = e.target.value;
+                        if (!selected) {
+                          setIssueDate('');
+                          return;
+                        }
+                        const date = new Date(selected);
+                        const today = new Date();
+                        today.setHours(0, 0, 0, 0);
+                        if (date > today) {
+                          setWarning('Issue date cannot be a future date.');
+                          setIssueDate('');
+                          return;
+                        }
+                        setWarning('');
+                        setIssueDate(selected);
+                      }}
                     />
                   </label>
 
@@ -846,9 +862,26 @@ export default function DocumentUploadTable({
                       type="date"
                       className="doc-inp"
                       placeholder="YYYY-MM-DD"
+                      min={formatLocalDate(new Date())}
                       value={expiryDate}
                       disabled={isSubmitting}
-                      onChange={(e) => setExpiryDate(e.target.value)}
+                      onChange={(e) => {
+                        const selected = e.target.value;
+                        if (!selected) {
+                          setExpiryDate('');
+                          return;
+                        }
+                        const date = new Date(selected);
+                        const today = new Date();
+                        today.setHours(0, 0, 0, 0);
+                        if (date < today) {
+                          setWarning('Expiry date cannot be a past date.');
+                          setExpiryDate('');
+                          return;
+                        }
+                        setWarning('');
+                        setExpiryDate(selected);
+                      }}
                     />
                     {expiryDate ? (
                       <div style={{ marginTop: '8px' }}>

@@ -1,9 +1,9 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import Home from "./pages/Home";
-import MoneyExchange from "./pages/MoneyExchange";
+// import MoneyExchange from "./pages/MoneyExchange";
 import MoneyExchangeNew from "./pages/MoneyExchangeNew";
 import Login from "./pages/Login";
-import MoneyTransfer from "./pages/MoneyTransfer";
+// import MoneyTransfer from "./pages/MoneyTransfer";
 import MoneyTransferNew from "./pages/MoneyTransferNew";
 import TransactionHistory from "./pages/TransactionHistory";
 import Contact from "./pages/ContactUs";
@@ -17,7 +17,11 @@ import SettingsPanelNew from "./components/SettingspanelNew";
 import CurrencyBalanceReport from "./components/CurrencyBalanceReport";
 import Stocks from "./pages/Stocks";
 import DealerExchange from "./pages/DealerExchange";
-import Reports from "./pages/Reports";
+// import Reports from "./pages/Reports";
+import ReportsNew from "./pages/ReportsNew";
+import SanctionList from "./pages/SanctionList";
+import SanctionEntryPage from "./pages/SanctionEntryPage";
+// import DailyReport from "./pages/DailyReport";
 import VaultTransfer from "./pages/VaultTransfer";
 import BranchTransfer from "./pages/BranchTransfer";
 import { Navigate } from "react-router-dom";
@@ -200,10 +204,55 @@ function App() {
           path="/report"
           element={
             <ProtectedRoute>
-              <Reports />
+              <ReportsNew />
             </ProtectedRoute>
           }
         />
+        {/* 
+        <Route
+          path="/report-new"
+          element={
+            <ProtectedRoute>
+              <ReportsNew />
+            </ProtectedRoute>
+          }
+        /> */}
+
+        <Route
+          path="/sanction-list"
+          element={
+            <ProtectedRoute>
+              <SanctionList />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/sanction-list/create"
+          element={
+            <ProtectedRoute>
+              <SanctionEntryPage />
+            </ProtectedRoute>
+          }
+        />
+
+        <Route
+          path="/sanction-list/:referenceNumber"
+          element={
+            <ProtectedRoute>
+              <SanctionEntryPage />
+            </ProtectedRoute>
+          }
+        />
+
+        {/* <Route
+          path="/daily-report"
+          element={
+            <ProtectedRoute>
+              <DailyReport />
+            </ProtectedRoute>
+          }
+        /> */}
 
       </Routes>
     </BrowserRouter>

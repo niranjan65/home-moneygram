@@ -81,7 +81,7 @@ export const ThermalReceipt = ({ invoiceData = {}, exchange = {} }) => {
           content: '';
           display: block;
           height: 10px;
-          background: 
+          background:
             radial-gradient(circle at 6px -2px, transparent 6px, white 6px) 0 0 / 12px 10px repeat-x;
           margin: 0 -16px;
         }
@@ -91,15 +91,15 @@ export const ThermalReceipt = ({ invoiceData = {}, exchange = {} }) => {
         .r-center  { text-align: center; }
         .r-right   { text-align: right; }
         .r-bold    { font-weight: 700; letter-spacing: 0.04em; }
-        .r-divider { 
-          border: none; 
-          border-top: 1px dashed #555; 
-          margin: 10px 0; 
+        .r-divider {
+          border: none;
+          border-top: 1px dashed #555;
+          margin: 10px 0;
         }
-        .r-divider-solid { 
-          border: none; 
-          border-top: 2px solid #000; 
-          margin: 10px 0; 
+        .r-divider-solid {
+          border: none;
+          border-top: 2px solid #000;
+          margin: 10px 0;
         }
         .r-row {
           display: flex;
@@ -331,7 +331,7 @@ export const printThermalReceipt = (invoiceData, exchange) => {
         <style>
           * { box-sizing: border-box; margin: 0; padding: 0; }
           body { background: #f0f0f0; display: flex; justify-content: center; padding: 30px; }
-          
+
           .receipt-root {
             font-family: 'Share Tech Mono', 'Courier New', monospace;
             font-size: 12px;

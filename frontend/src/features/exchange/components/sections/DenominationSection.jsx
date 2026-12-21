@@ -98,7 +98,7 @@ export const DenominationSection = ({
         <div className="rounded-xl border-2 border-dashed border-orange-200 bg-orange-50/40 flex flex-col items-center justify-center p-8 gap-2 text-center">
           <Banknote size={18} className="text-orange-300" />
           <p className="font-medium text-gray-400 text-body">FJD denomination data not found</p>
-          <p className="text-caption text-gray-400">Add Fiji to DENOMINATION_DATA</p>
+          <p className="text-caption text-gray-400">Add Fiji to DENOMINATION DATA</p>
         </div>
       )}
 

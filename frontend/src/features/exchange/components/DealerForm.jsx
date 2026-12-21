@@ -13,6 +13,7 @@ import { DealerExchangeSection } from './sections/DealerExchangeSection';
 import { DenominationSection } from './sections/DenominationSection';
 import DocumentUploadTable from '../../../components/DocumentUploadTable';
 import { buildFullName } from '../../../utils/customerName';
+import { SanctionMatchModal } from '../../../components/sanctions/SanctionMatchModal';
 
 export const DealerForm = ({
   initialData,
@@ -26,6 +27,8 @@ export const DealerForm = ({
   const methods = useForm({
     defaultValues: {
       customer_id: initialData?.customer_id || '',
+      sanction_list_id: initialData?.sanction_list_id || '',
+      sanction_remarks: initialData?.sanction_remarks || '',
       firstName: initialData?.firstName || '',
       middleName: initialData?.middleName || '',
       lastName: initialData?.lastName || '',
@@ -432,6 +435,90 @@ export const DealerForm = ({
     return `${y}-${m}-${day}`;
   };
 
+  const [sanctionScreening, setSanctionScreening] = useState(null);
+  const [sanctionLoading, setSanctionLoading] = useState(false);
+  const [showSanctionModal, setShowSanctionModal] = useState(false);
+
+  const watchedFirstName = methods.watch('firstName');
+  const watchedLastName = methods.watch('lastName');
+  const watchedFullName = methods.watch('fullName');
+  const watchedDob = methods.watch('dateOfBirth');
+  const watchedGovId = methods.watch('government_id');
+  const watchedIdNumber = methods.watch('idNumber');
+
+  useEffect(() => {
+    let cancelled = false;
+    const dealerId = currentDealer?.name || currentDealer?.custom_customer_id || currentDealer?.customer_id;
+    const timer = setTimeout(async () => {
+      try {
+        let data = null;
+        if (dealerId) {
+          if (!cancelled) setSanctionLoading(true);
+          const res = await fetch(
+            `/api/method/moneygram.sanctions.service.preview?customer=${encodeURIComponent(dealerId)}`
+          );
+          if (res.ok) {
+            const json = await res.json();
+            data = json?.message || null;
+          }
+        } else {
+          const combinedName = (watchedFullName || `${watchedFirstName || ''} ${watchedLastName || ''}`).trim();
+          if (combinedName.length < 3) {
+            if (!cancelled) {
+              setSanctionLoading(false);
+              setSanctionScreening(null);
+              methods.setValue('sanction_list_id', '');
+            }
+            return;
+          }
+          if (!cancelled) setSanctionLoading(true);
+          const isPassport = String(watchedGovId || '').toLowerCase().includes('passport');
+          const subject = {
+            name: combinedName,
+            date_of_birth: watchedDob ? (watchedDob instanceof Date ? watchedDob.toISOString().slice(0, 10) : String(watchedDob)) : undefined,
+            passport_number: isPassport ? watchedIdNumber || undefined : undefined,
+            national_id_number: !isPassport ? watchedIdNumber || undefined : undefined,
+          };
+          const res = await fetch('/api/method/moneygram.sanctions.service.preview_subject', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(window.csrf_token ? { 'X-Frappe-CSRF-Token': window.csrf_token } : {}),
+            },
+            body: JSON.stringify({ subject }),
+          });
+          if (res.ok) {
+            const json = await res.json();
+            data = json?.message || null;
+          }
+        }
+
+        if (cancelled) return;
+        setSanctionScreening(data);
+        const topMatch = data?.matches?.[0];
+        methods.setValue('sanction_list_id', topMatch ? (topMatch.name || topMatch.reference_number || '') : '');
+      } catch {
+        // Non-blocking preview: ignore network errors
+      } finally {
+        if (!cancelled) setSanctionLoading(false);
+      }
+    }, dealerId ? 0 : 450);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    currentDealer,
+    watchedFirstName,
+    watchedLastName,
+    watchedFullName,
+    watchedDob,
+    watchedGovId,
+    watchedIdNumber,
+    methods,
+  ]);
+
   const onSubmit = async (data) => {
     const hasDoc = Boolean(
       (documentRows && documentRows.some(r => r.document_type?.trim() && (r.attachment instanceof File || (typeof r.attachment === 'string' && r.attachment.trim())))) ||
@@ -569,6 +656,8 @@ export const DealerForm = ({
     }
   };
 
+  const lastProgressRef = React.useRef('');
+
   const updateProgress = React.useCallback(() => {
     if (!onProgressChange) return;
     const hasDoc = Boolean(
@@ -584,17 +673,57 @@ export const DealerForm = ({
     const receiverTotal = receiverDenomStatusRef.current?.total || 0;
     const receiverTarget = receiverDenomStatusRef.current?.target || 0;
     const cashDone = senderTotal > 0 && Math.abs(senderTotal - senderTarget) < 0.01 && receiverTotal > 0 && Math.abs(receiverTotal - receiverTarget) < 0.01;
+    const isSingleCurrencyMode = Boolean(senderInfo?.amountMode && receiverInfo?.amountMode);
 
-    const completedCount = (amountDone ? 1 : 0) + (dealerVerified ? 1 : 0) + (docsDone ? 1 : 0) + (cashDone ? 1 : 0);
-    onProgressChange({
-      completedCount,
-      totalCount: 4,
-      amountDone,
-      dealerVerified,
-      docsDone,
-      cashDone,
-    });
-  }, [onProgressChange, documentRows, methods, toCurrency?.code, manualRate, sendAmount]);
+    const fieldStates = {
+      toCurrency: Boolean(toCurrency?.code),
+      manualRate: Boolean(manualRate && Number(manualRate) > 0),
+      sendAmount: Boolean(sendAmount && Number(sendAmount) > 0),
+      firstName: Boolean(v.firstName?.trim()),
+      lastName: Boolean(v.lastName?.trim()),
+      dateOfBirth: Boolean(v.dateOfBirth),
+      oet_code: Boolean(v.oet_code?.trim()),
+      middleName: Boolean(v.middleName?.trim()),
+      secondLastName: Boolean(v.secondLastName?.trim()),
+      phone_number: Boolean(v.phone_number?.trim()),
+      documents: docsDone,
+      cashDenomination: cashDone,
+    };
+
+    const requiredKeys = [
+      'toCurrency',
+      'manualRate',
+      'sendAmount',
+      'firstName',
+      'lastName',
+      'dateOfBirth',
+      'oet_code',
+      'documents',
+      ...(isSingleCurrencyMode ? [] : ['cashDenomination']),
+    ];
+
+    const totalCount = requiredKeys.length;
+    const completedCount = requiredKeys.filter((k) => fieldStates[k]).length;
+
+    const fieldStatesKey = Object.entries(fieldStates)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, val]) => `${k}:${val ? 1 : 0}`)
+      .join(',');
+    const key = `${completedCount}|${totalCount}|${amountDone}|${dealerVerified}|${docsDone}|${cashDone}|${fieldStatesKey}`;
+
+    if (key !== lastProgressRef.current) {
+      lastProgressRef.current = key;
+      onProgressChange({
+        completedCount,
+        totalCount,
+        amountDone,
+        dealerVerified,
+        docsDone,
+        cashDone,
+        fieldStates,
+      });
+    }
+  }, [onProgressChange, documentRows, methods, toCurrency?.code, manualRate, sendAmount, senderInfo?.amountMode, receiverInfo?.amountMode]);
 
   React.useEffect(() => {
     updateProgress();
@@ -646,6 +775,63 @@ export const DealerForm = ({
               onResetAllFields={handleResetAllFields}
               onDealerChange={setCurrentDealer}
               selectedDealer={currentDealer}
+            />
+
+            {sanctionLoading && (
+              <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50/90 px-4 py-2.5 text-xs font-medium text-amber-900">
+                Matching with UN sanction list...
+              </div>
+            )}
+
+            {!sanctionLoading && sanctionScreening && (!sanctionScreening.matches || sanctionScreening.matches.length === 0) && (
+              <div className="mt-4 rounded-xl border border-emerald-300 bg-emerald-50/90 px-4 py-2.5 text-xs font-medium text-emerald-900">
+                No UN sanction list match found.
+              </div>
+            )}
+
+            {!sanctionLoading && sanctionScreening?.matches?.length > 0 && (
+              <div className="mt-4 rounded-xl border border-red-300 bg-red-50/90 p-4 text-red-900">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-semibold">
+                    UN Sanction List Warning ({sanctionScreening.matches[0].risk_level || 'MATCH'})
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-mono bg-red-100 px-2 py-0.5 rounded">
+                      {sanctionScreening.matches[0].reference_number || sanctionScreening.matches[0].name}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowSanctionModal(true)}
+                      className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800 cursor-pointer"
+                    >
+                      View Details
+                    </button>
+                  </div>
+                </div>
+                <p className="mt-1 text-xs text-red-800">
+                  Matched: <strong>{sanctionScreening.matches[0].primary_name}</strong>
+                  {sanctionScreening.matches[0].match_reasons?.length
+                    ? ` (${sanctionScreening.matches[0].match_reasons.join(', ')})`
+                    : ''}
+                </p>
+                <div className="mt-3">
+                  <label className="block text-xs font-semibold text-red-900 mb-1">
+                    Sanction Remarks
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="Enter sanction remarks..."
+                    {...methods.register('sanction_remarks')}
+                    className="w-full rounded-lg border border-red-300 bg-white px-3 py-2 text-xs text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-400"
+                  />
+                </div>
+              </div>
+            )}
+
+            <SanctionMatchModal
+              open={showSanctionModal}
+              match={sanctionScreening?.matches?.[0]}
+              onClose={() => setShowSanctionModal(false)}
             />
 
             {/* Divider */}

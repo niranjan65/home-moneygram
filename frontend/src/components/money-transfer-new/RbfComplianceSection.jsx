@@ -610,7 +610,7 @@ export function RbfComplianceSection({
         )}
       </div>
 
-      <div className="pt-6 border-t border-line mt-6">
+      <div id="field-complianceDocs" className="pt-6 border-t border-line mt-6">
         <div className="flex items-center justify-between mb-2">
           <label className={labelStyle}>Supporting Documents</label>
           <button

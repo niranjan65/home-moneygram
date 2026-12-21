@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
+import { SanctionMatchModal } from '../sanctions/SanctionMatchModal';
 import { createPortal } from 'react-dom';
 import DocumentUploadTable from './DocumentUploadTable';
 import { useForm, FormProvider } from 'react-hook-form';
@@ -66,6 +67,8 @@ export const ReceiverForm = ({
       risk_level: initialData?.risk_level || '',
       purposeOfTransaction: initialData?.purposeOfTransaction || '',
       remarks: initialData?.remarks || '',
+      sanction_list_id: initialData?.sanction_list_id || '',
+      sanction_remarks: initialData?.sanction_remarks || '',
       id_issue_date: initialData?.id_issue_date || null,
       id_expiry_date: initialData?.id_expiry_date || null,
       rbf_purpose: initialData?.rbf_purpose || '',
@@ -357,6 +360,9 @@ export const ReceiverForm = ({
   const [complianceAssessment, setComplianceAssessment] = useState(null);
   const missingComplianceDocs = complianceAssessment?.missing_documents || [];
   const hasMissingComplianceDocs = missingComplianceDocs.length > 0;
+  const complianceDocsRequired = Boolean(
+    (complianceAssessment?.required_documents?.length || 0) > 0 || hasMissingComplianceDocs
+  );
 
   const [currentCustomer, setCurrentCustomer] = useState(() => {
     if (initialData?.selectedCustomer) return initialData.selectedCustomer;
@@ -558,6 +564,100 @@ export const ReceiverForm = ({
     }
   }, [exchangeType, currentCustomer, applyCustomerTransactionPrefill]);
 
+  const [sanctionScreening, setSanctionScreening] = React.useState(null);
+  const [sanctionLoading, setSanctionLoading] = React.useState(false);
+  const [showSanctionModal, setShowSanctionModal] = React.useState(false);
+  const watchedFirstName = methods.watch('firstName');
+  const watchedLastName = methods.watch('lastName');
+  const watchedFullName = methods.watch('fullName');
+  const watchedDob = methods.watch('dateOfBirth');
+  const watchedNationality = methods.watch('nationality');
+  const watchedGovId = methods.watch('government_id');
+  const watchedIdNumber = methods.watch('idNumber');
+  const watchedPhone = methods.watch('phone_number');
+  const watchedRiskLevel = methods.watch('risk_level');
+
+  React.useEffect(() => {
+    if (watchedRiskLevel && !['Low', 'Medium', 'High'].includes(watchedRiskLevel)) {
+      methods.setValue('risk_level', '', { shouldValidate: true });
+    }
+  }, [watchedRiskLevel, methods]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        let data = null;
+        const customerId = currentCustomer?.name || currentCustomer?.custom_customer_id || currentCustomer?.customer_id;
+        if (customerId) {
+          if (!cancelled) setSanctionLoading(true);
+          const res = await fetch(
+            `/api/method/moneygram.sanctions.service.preview?customer=${encodeURIComponent(customerId)}`
+          );
+          if (res.ok) {
+            const json = await res.json();
+            data = json?.message || null;
+          }
+        } else {
+          const combinedName = (watchedFullName || `${watchedFirstName || ''} ${watchedLastName || ''}`).trim();
+          if (combinedName.length < 3) {
+            if (!cancelled) {
+              setSanctionLoading(false);
+              setSanctionScreening(null);
+              methods.setValue('sanction_list_id', '');
+            }
+            return;
+          }
+          if (!cancelled) setSanctionLoading(true);
+          const isPassport = String(watchedGovId || '').toLowerCase().includes('passport');
+          const subject = {
+            name: combinedName,
+            date_of_birth: watchedDob ? formatDate(watchedDob) : undefined,
+            nationality: watchedNationality || undefined,
+            passport_number: isPassport ? watchedIdNumber || undefined : undefined,
+            national_id_number: !isPassport ? watchedIdNumber || undefined : undefined,
+          };
+          const res = await fetch('/api/method/moneygram.sanctions.service.preview_subject', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              ...(window.csrf_token ? { 'X-Frappe-CSRF-Token': window.csrf_token } : {}),
+            },
+            body: JSON.stringify({ subject }),
+          });
+          if (res.ok) {
+            const json = await res.json();
+            data = json?.message || null;
+          }
+        }
+
+        if (cancelled) return;
+        setSanctionScreening(data);
+        const topMatch = data?.matches?.[0];
+        methods.setValue('sanction_list_id', topMatch ? (topMatch.name || topMatch.reference_number || '') : '');
+      } catch {
+        // Non-blocking preview: ignore network errors
+      } finally {
+        if (!cancelled) setSanctionLoading(false);
+      }
+    }, (currentCustomer?.name || currentCustomer?.custom_customer_id || currentCustomer?.customer_id) ? 0 : 450);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    currentCustomer,
+    watchedFirstName,
+    watchedLastName,
+    watchedFullName,
+    watchedDob,
+    watchedNationality,
+    watchedGovId,
+    watchedIdNumber,
+    methods,
+  ]);
+
 
   const idExpiryVal = methods.watch('id_expiry_date');
   const idExpiryStatus = getIdExpiryStatus(idExpiryVal);
@@ -619,6 +719,14 @@ export const ReceiverForm = ({
       );
     }
 
+    if (complianceDocsRequired) {
+      fields.push({
+        fieldname: 'complianceDocs',
+        label: 'Compliance Document',
+        isFilled: !hasMissingComplianceDocs,
+      });
+    }
+
     const cityDone = fields.find(field => field.fieldname === 'city')?.isFilled ?? false;
     const ticketNumberDone = fields.find(field => field.fieldname === 'flightNumber')?.isFilled ?? false;
     const totalCount = fields.length;
@@ -637,7 +745,7 @@ export const ReceiverForm = ({
       isAllComplete,
       percent,
     };
-  }, [watchedValues, exchangeType, sendAmount, toCurrency, documentRows, tinRequired, phoneCountry, phoneInputHasInvalidText]);
+  }, [watchedValues, exchangeType, sendAmount, toCurrency, documentRows, tinRequired, phoneCountry, phoneInputHasInvalidText, complianceDocsRequired, hasMissingComplianceDocs]);
 
   const customerChecklist = React.useMemo(
     () =>
@@ -682,14 +790,26 @@ export const ReceiverForm = ({
 
   const lastProgressRef = React.useRef('');
   useEffect(() => {
+    const fieldStates = {};
+    requiredFieldsInfo.fields.forEach((f) => {
+      fieldStates[f.fieldname] = Boolean(f.isFilled);
+    });
+    fieldStates.middleName = Boolean(watchedValues.middleName?.trim?.());
+    fieldStates.secondLastName = Boolean(watchedValues.secondLastName?.trim?.());
+    fieldStates.source_of_funds = Boolean(
+      (watchedValues.source_of_funds || watchedValues.rbf_source_of_funds)?.trim?.()
+    );
+
     const payload = {
       completedCount: requiredFieldsInfo.completedCount,
       totalCount: requiredFieldsInfo.totalCount,
       cityDone: requiredFieldsInfo.cityDone,
       ticketNumberDone: requiredFieldsInfo.ticketNumberDone,
       requiredFieldsInfo,
+      fieldStates,
       hasExpiredId,
       hasMissingComplianceDocs,
+      complianceDocsRequired,
       customerVerified: customerChecklist.isValid,
       customerFirstInvalidField: customerChecklist.firstInvalidField,
       amountDone: Boolean(Number(sendAmount || 0) > 0 && effectiveRate),
@@ -698,24 +818,31 @@ export const ReceiverForm = ({
       fjdTotal: Number(exchangeType === 'BUY' ? fjdSendAmount || 0 : exchangePreview?.rawAmount || 0),
     };
 
-    const key = `${payload.completedCount}|${payload.totalCount}|${payload.cityDone}|${payload.ticketNumberDone}|${payload.hasExpiredId}|${payload.hasMissingComplianceDocs}|${payload.customerVerified}|${payload.customerFirstInvalidField}|${payload.amountDone}|${payload.complianceDone}|${payload.docsDone}|${payload.fjdTotal}`;
+    const fieldStatesKey = Object.entries(fieldStates)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${k}:${v ? 1 : 0}`)
+      .join(',');
+
+    const key = `${payload.completedCount}|${payload.totalCount}|${payload.cityDone}|${payload.ticketNumberDone}|${payload.hasExpiredId}|${payload.hasMissingComplianceDocs}|${payload.complianceDocsRequired}|${payload.customerVerified}|${payload.customerFirstInvalidField}|${payload.amountDone}|${payload.complianceDone}|${payload.docsDone}|${payload.fjdTotal}|${fieldStatesKey}`;
 
     if (key !== lastProgressRef.current) {
       lastProgressRef.current = key;
       onProgressChange?.(payload);
     }
   }, [
-    requiredFieldsInfo.completedCount,
-    requiredFieldsInfo.totalCount,
-    requiredFieldsInfo.cityDone,
-    requiredFieldsInfo.ticketNumberDone,
+    requiredFieldsInfo,
     hasExpiredId,
     hasMissingComplianceDocs,
+    complianceDocsRequired,
     customerChecklist.isValid,
     customerChecklist.firstInvalidField,
     sendAmount,
     effectiveRate,
     watchedValues.rbf_purpose,
+    watchedValues.source_of_funds,
+    watchedValues.rbf_source_of_funds,
+    watchedValues.middleName,
+    watchedValues.secondLastName,
     documentRows?.length,
     exchangeType,
     fjdSendAmount,
@@ -920,6 +1047,7 @@ export const ReceiverForm = ({
       ticket: data.ticket || null,
       phone_number: data.phone_number || data.phoneNumber || '',
       rbf_purpose: data.rbf_purpose || null,
+      purposeOfTransaction: data.purposeOfTransaction || null,
       rbf_documents: uploadedRbfDocuments,
       nationality: data.nationality || null,
       residency_status: data.residency_status || null,
@@ -930,6 +1058,8 @@ export const ReceiverForm = ({
       tinNumber: String(data.tinNumber || '').trim() || null,
       risk_level: data.risk_level || 'Low',
       remarks: data.remarks || '',
+      sanction_list_id: data.sanction_list_id || '',
+      sanction_remarks: data.sanction_remarks || '',
       id_issue_date: data.id_issue_date ? formatDate(data.id_issue_date) : null,
       id_expiry_date: data.id_expiry_date ? formatDate(data.id_expiry_date) : null,
       selectedCustomer: currentCustomer,
@@ -1254,6 +1384,60 @@ export const ReceiverForm = ({
                 </div>
                 <ErrorMsg message={methods.formState.errors.remarks?.message} />
               </div>
+
+              {sanctionLoading && (
+                <div className="rounded-xl border border-amber-300 bg-amber-50/90 px-4 py-2.5 text-xs font-medium text-amber-900">
+                  Matching with UN sanction list...
+                </div>
+              )}
+
+              {!sanctionLoading && sanctionScreening && (!sanctionScreening.matches || sanctionScreening.matches.length === 0) && (
+                <div className="rounded-xl border border-emerald-300 bg-emerald-50/90 px-4 py-2.5 text-xs font-medium text-emerald-900">
+                  No UN sanction list match found.
+                </div>
+              )}
+
+              {!sanctionLoading && sanctionScreening?.matches?.length > 0 && (
+                <div className="rounded-xl border border-red-300 bg-red-50/90 p-4 text-red-900">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-sm font-semibold">
+                      UN Sanction List Warning ({sanctionScreening.matches[0].risk_level || 'MATCH'})
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-mono bg-red-100 px-2 py-0.5 rounded">
+                        {sanctionScreening.matches[0].reference_number || sanctionScreening.matches[0].name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowSanctionModal(true)}
+                        className="rounded-md bg-red-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-800 cursor-pointer"
+                      >
+                        View Details
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mt-1 text-xs text-red-800">
+                    Matched: <strong>{sanctionScreening.matches[0].primary_name}</strong>
+                    {sanctionScreening.matches[0].match_reasons?.length
+                      ? ` (${sanctionScreening.matches[0].match_reasons.join(', ')})`
+                      : ''}
+                  </p>
+                  <div className="mt-3">
+                    <FieldLabel icon={MessageSquare}>Sanction Remarks</FieldLabel>
+                    <textarea
+                      rows={2}
+                      placeholder="Enter sanction remarks..."
+                      {...methods.register('sanction_remarks')}
+                      className={`${fieldCls(methods.formState.errors.sanction_remarks)} mt-1 resize-y min-h-[52px] bg-white`}
+                    />
+                  </div>
+                </div>
+              )}
+              <SanctionMatchModal
+                open={showSanctionModal}
+                match={sanctionScreening?.matches?.[0]}
+                onClose={() => setShowSanctionModal(false)}
+              />
             </div>
 
             {/* Divider */}

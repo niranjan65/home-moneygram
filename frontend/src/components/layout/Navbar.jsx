@@ -1,6 +1,6 @@
 import { sessionFetch as fetch } from "../../api/sessionClient.js";
 import React, { useState, useRef, useEffect } from "react";
-import { Menu, X, MapPin, ChevronDown, ArrowLeftRight, Truck, Landmark, LockKeyhole, ArrowUpDownIcon, User, Mail, Phone, LogOut, Settings } from "lucide-react";
+import { Menu, X, MapPin, ChevronDown, ArrowLeftRight, Truck, Landmark, LockKeyhole, ArrowUpDownIcon, User, Mail, Phone, LogOut, Settings, ShieldAlert } from "lucide-react";
 import { useLocation, Link } from "react-router-dom";
 import mhlogo from "../../assets/MH.png";
 import { useSettings } from "../../context/SettingsContext";
@@ -115,6 +115,24 @@ export default function Navbar() {
     setProfileOpen(false);
   }, [location.pathname]);
 
+  const clearTransactionSession = () => {
+    sessionStorage.removeItem("customerMoneyTransferRequestPrefill");
+    sessionStorage.removeItem("exchangeCurrentStep");
+    sessionStorage.removeItem("exchangeReceiverInfo");
+    sessionStorage.removeItem("exchangeSummary");
+    sessionStorage.removeItem("exchangeTransferPayload");
+    sessionStorage.removeItem("exchangeCustomerImageUrl");
+    sessionStorage.removeItem("exchangeTransactionId");
+    sessionStorage.removeItem("exchangeApiResponseDoc");
+    sessionStorage.removeItem("exchangeInvoiceData");
+    sessionStorage.removeItem("dealerCurrentStep");
+    sessionStorage.removeItem("dealerReceiverInfo");
+    sessionStorage.removeItem("dealerSummary");
+    sessionStorage.removeItem("dealerTransferPayload");
+    sessionStorage.removeItem("dealerTransactionId");
+    sessionStorage.removeItem("dealerApiResponseDoc");
+  };
+
   const isHrefActive = (href) => {
     if (!href) return false;
     const [pathname, search] = href.split("?");
@@ -182,6 +200,12 @@ export default function Navbar() {
           description: "Branch-to-branch BUY & SELL exchange",
           icon: Truck,
         },
+        {
+          label: "Sanction List",
+          href: "/sanction-list",
+          description: "View and manage sanction list",
+          icon: ShieldAlert,
+        },
       ],
     },
     ...(posStatus ? [{ label: "Cash Counter", href: "/pos" }] : []),
@@ -221,6 +245,12 @@ export default function Navbar() {
           href: "/branch-transfer",
           description: "Branch-to-branch BUY & SELL exchange",
           icon: Truck,
+        },
+        {
+          label: "Sanction List",
+          href: "/sanction-list",
+          description: "View and manage sanction list",
+          icon: ShieldAlert,
         },
       ],
     },
@@ -328,6 +358,7 @@ export default function Navbar() {
                                           key={option.label}
                                           to={option.href}
                                           onClick={() => {
+                                            clearTransactionSession();
                                             setOpenDropdown(null);
                                             setOpenSubmenu(null);
                                           }}
@@ -555,6 +586,14 @@ export default function Navbar() {
 
                     {/* Quick navigation & Logout Action */}
                     <div className="mt-2.5 pt-2 border-t border-line space-y-1">
+                      <Link
+                        to="/sanction-list"
+                        onClick={() => setProfileOpen(false)}
+                        className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-ink hover:bg-surface-alt transition-colors"
+                      >
+                        <ShieldAlert size={14} className="text-muted" />
+                        <span>Sanction List</span>
+                      </Link>
                       <Link
                         to="/settings"
                         onClick={() => setProfileOpen(false)}

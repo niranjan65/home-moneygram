@@ -135,6 +135,8 @@ export const ExchangeSection = ({
             <div id="field-sendAmount" className="relative">
               <CurrencyInput
                 id="input-sendAmount"
+                ignoreLimits={true}
+                maxDecimals={2}
                 value={sendAmount}
                 onChange={e => {
                   const raw = e.target.value;

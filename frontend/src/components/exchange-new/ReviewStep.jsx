@@ -581,7 +581,7 @@ export const ReviewStep = ({
                 <strong className='text-white'>{exchangeType === 'BUY' ? 'Forex Received by MH' : (isDealer ? 'Forex Paid to Dealer' : 'Forex Paid to Customer')}</strong>
                 <p className='text-white'>{fmt(sendAmount)}&nbsp;{senderCurrency}</p>
               </div>
-              <div>&rarr;</div>
+              <div className='text-white'>&rarr;</div>
               <div className='grow text-right'>
                 <strong className='text-white'>{exchangeType === 'BUY' ? (isDealer ? 'FJD Paid to Dealer' : 'FJD Paid to Customer') : (isDealer ? 'FJD Received from Dealer' : 'FJD Received from Customer')}</strong>
                 <p className='text-white'>{fmt(fjdAmount)} FJD</p>
@@ -750,6 +750,21 @@ export const ReviewStep = ({
               )}
             </div>
           </SummaryGroupCard>
+
+          {data.sanction_list_id && (
+            <SummaryGroupCard title="UN Sanction List">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <SummaryInfoItem
+                  label="Sanction List ID"
+                  value={data.sanction_list_id}
+                />
+                <SummaryInfoItem
+                  label="Sanction Remarks"
+                  value={data.sanction_remarks || '—'}
+                />
+              </div>
+            </SummaryGroupCard>
+          )}
 
           {/* Final amount strip */}
           <div className="mt-2 relative overflow-hidden rounded-2xl px-5 py-4 bg-gradient-to-r from-brand-500 via-brand-600 to-brand-700 shadow-lg shadow-brand-600/25">

@@ -19,6 +19,7 @@ import { setIsDealer } from '../store/exchangeSlice';
 import { createCustomer, fetchNewCustomerId } from '../features/exchange/api/customer';
 import { buildFullName } from '../utils/customerName';
 import { ShieldCheck } from 'lucide-react';
+import { ExchangeProgressAccordionComponent as ExchangeProgressAccordion, dealerProgressSections } from '../components/exchange-new/ExchangeProgressAccordion';
 
 const Step = {
   ESTIMATE: 1,
@@ -42,25 +43,67 @@ const DealerExchange = () => {
   const [showLocationModal, setShowLocationModal] = useState(false);
   const [progressInfo, setProgressInfo] = useState({
     completedCount: 0,
-    totalCount: 4,
+    totalCount: 0,
     amountDone: false,
     dealerVerified: false,
     docsDone: false,
     cashDone: false,
+    fieldFilledStates: {},
   });
 
   const handleProgressChange = useCallback((info) => {
-    setProgressInfo(prev => ({ ...prev, ...info }));
+    setProgressInfo(prev => ({
+      ...prev,
+      ...info,
+      fieldFilledStates: info?.fieldStates ?? info?.fieldFilledStates ?? prev.fieldFilledStates,
+    }));
   }, []);
 
-  const scrollToSection = useCallback((type) => {
+  const scrollToSection = useCallback((type, fieldHint) => {
     let target = null;
-    if (type === 'amount') target = document.getElementById('section-exchange-details');
+    let focusInput = null;
+
+    if (type === 'field') {
+      const fieldIdOverrides = {
+        toCurrency: 'field-toCurrency',
+        manualRate: 'field-manualRate',
+        sendAmount: 'field-sendAmount',
+        firstName: 'field-firstName',
+        middleName: 'field-middleName',
+        lastName: 'field-lastName',
+        secondLastName: 'field-secondLastName',
+        phone_number: 'field-phone_number',
+        dateOfBirth: 'field-dateOfBirth',
+        oet_code: 'field-oetCode',
+        documents: 'dealer-documents',
+        cashDenomination: 'section-cash-denominations',
+      };
+      const overrideId = fieldIdOverrides[fieldHint];
+      target =
+        (overrideId && document.getElementById(overrideId)) ||
+        document.getElementById(`field-${fieldHint}`) ||
+        document.querySelector(`[name="${fieldHint}"]`);
+      if (fieldHint === 'documents') {
+        focusInput = target?.querySelector('input[type="file"], button');
+      } else {
+        focusInput = target?.matches?.('select, input, textarea')
+          ? target
+          : target?.querySelector('select, input, textarea');
+      }
+    } else if (type === 'amount') target = document.getElementById('section-exchange-details');
     else if (type === 'dealer') target = document.getElementById('section-customer-info');
     else if (type === 'documents') target = document.getElementById('dealer-documents');
     else if (type === 'cash') target = document.getElementById('section-cash-denominations');
+
     if (target) {
-      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.classList.add('ring-2', 'ring-[#0B7A44]', 'rounded-xl', 'transition-all');
+      setTimeout(() => {
+        target.classList.remove('ring-2', 'ring-[#0B7A44]');
+      }, 1500);
+      if (focusInput && typeof focusInput.focus === 'function') {
+        setTimeout(() => focusInput.focus(), 350);
+      }
     }
   }, []);
 
@@ -540,6 +583,8 @@ const DealerExchange = () => {
           phone_number: transferPayload.phone_number || transferPayload.phoneNumber || null,
           date_of_birth: formattedDob,
           customer_name_and_dob: dealerKey,
+          sanction_list_id: transferPayload.sanction_list_id || null,
+          sanction_remarks: transferPayload.sanction_remarks || "",
           oet_code: transferPayload.oet_code,
           passport_photo__scan: uploadedFileUrl,
           passport_photo: uploadedFileUrl,
@@ -976,79 +1021,14 @@ const DealerExchange = () => {
                   <Summary transferPayload={summaryChange} isDealer={true} />
 
                   {/* Ready to submit checklist card */}
-                  {currentStep === Step.DETAILS && <div className="card" style={{ padding: "24px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "14px", marginBottom: "8px" }}>
-                      <strong style={{ color: "var(--color-ink)" }}>Ready to submit</strong>
-                      <span style={{ color: "var(--color-muted)" }}>
-                        {progressInfo.completedCount || 0} of {progressInfo.totalCount || 4}
-                      </span>
-                    </div>
-                    <div style={{ height: "8px", borderRadius: "8px", background: "var(--color-surface-alt, #E3E6EB)", marginBottom: "12px", overflow: "hidden" }}>
-                      <div
-                        style={{
-                          width: `${Math.min(100, Math.round(((progressInfo.completedCount || 0) / (progressInfo.totalCount || 4)) * 100))}%`,
-                          height: "8px",
-                          borderRadius: "8px",
-                          background: "var(--color-success, #0B7A44)",
-                          transition: "width .3s ease",
-                        }}
-                      />
-                    </div>
-                    <div
-                      className="chk cursor-pointer select-none transition-all hover:bg-surface-alt p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => scrollToSection('amount')}
-                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('amount')}
-                      title="Jump to Exchange details"
-                    >
-                      <span className={`dot ${progressInfo.amountDone ? "" : "o"}`}>
-                        {progressInfo.amountDone ? "✓" : ""}
-                      </span>
-                      <span className="text-ink group-hover:text-success transition-colors font-medium">Exchange details</span>
-                    </div>
-                    <div
-                      className="chk cursor-pointer select-none transition-all hover:bg-surface-alt p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => scrollToSection('dealer')}
-                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('dealer')}
-                      title="Jump to Dealer information"
-                    >
-                      <span className={`dot ${progressInfo.dealerVerified ? "" : "o"}`}>
-                        {progressInfo.dealerVerified ? "✓" : ""}
-                      </span>
-                      <span className="text-ink group-hover:text-success transition-colors font-medium">Dealer information</span>
-                    </div>
-                    <div
-                      className="chk cursor-pointer select-none transition-all hover:bg-surface-alt p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => scrollToSection('documents')}
-                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('documents')}
-                      title="Jump to Supporting documents"
-                    >
-                      <span className={`dot ${progressInfo.docsDone ? "" : "o"}`}>
-                        {progressInfo.docsDone ? "✓" : ""}
-                      </span>
-                      <span className="text-ink group-hover:text-success transition-colors font-medium">Supporting documents</span>
-                    </div>
-{!singleCurrencyMode && (
-                    <div
-                      className="chk cursor-pointer select-none transition-all hover:bg-surface-alt p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => scrollToSection('cash')}
-                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('cash')}
-                      title="Jump to Cash denomination"
-                    >
-                      <span className={`dot ${progressInfo.cashDone ? "" : "o"}`}>
-                        {progressInfo.cashDone ? "✓" : ""}
-                      </span>
-                      <span className="text-ink group-hover:text-success transition-colors font-medium">Cash denomination</span>
-                    </div>
-)}
-                  </div>}
+                  {currentStep === Step.DETAILS && (
+                    <ExchangeProgressAccordion
+                      sections={dealerProgressSections}
+                      onNavigate={({ fieldname }) => scrollToSection('field', fieldname)}
+                      exchangeType={currentExchangeType}
+                      progressInfo={{ ...progressInfo, singleCurrencyMode }}
+                    />
+                  )}
 
                   {/* Security badge at bottom of right sidebar */}
                   <div className="flex items-center justify-center gap-2 py-2.5 rounded-lg bg-surface-alt border border-line">

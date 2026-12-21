@@ -92,6 +92,7 @@ export const DealerExchangeSection = ({
           <div className="relative">
             <CurrencyInput
               value={manualRate}
+              ignoreLimits={true}
               onChange={e => setManualRate(e.target.value)}
               placeholder="Enter rate"
               className={`${inputBase} text-base font-medium`}
@@ -106,6 +107,7 @@ export const DealerExchangeSection = ({
           <div className="relative mt-1">
             <CurrencyInput
               value={sendAmount}
+              ignoreLimits={true}
               onChange={e => {
                 const raw = e.target.value;
                 if (raw === '') {

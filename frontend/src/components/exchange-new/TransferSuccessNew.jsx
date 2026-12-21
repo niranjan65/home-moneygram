@@ -64,6 +64,32 @@ export const TransferSuccessNew = ({
   });
 
   const [companyDetails, setCompanyDetails] = useState({ address: '', phone: '' });
+  const [customerAddress, setCustomerAddress] = useState('');
+
+  useEffect(() => {
+    const custId = apiDoc?.customer || apiDoc?.supplier || data?.customer_id || data?.selectedCustomer?.name;
+    if (!custId || apiDoc?.address_display || data?.residential_address) return;
+    let active = true;
+    axios
+      .get('/api/method/frappe.client.get_value', {
+        params: {
+          doctype: 'Customer',
+          filters: JSON.stringify({ name: custId }),
+          fieldname: JSON.stringify(['primary_address']),
+        },
+      })
+      .then((res) => {
+        if (!active) return;
+        const addr = res?.data?.message?.primary_address || '';
+        if (addr) {
+          setCustomerAddress(String(addr).replace(/<br\s*\/?>/gi, ', ').replace(/<[^>]+>/g, '').trim());
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [apiDoc?.customer, apiDoc?.supplier, apiDoc?.address_display, data?.customer_id, data?.selectedCustomer?.name, data?.residential_address]);
   const [companyDetailsLoading, setCompanyDetailsLoading] = useState(true);
   const [companyDetailsError, setCompanyDetailsError] = useState('');
 
@@ -1125,6 +1151,7 @@ export const TransferSuccessNew = ({
               they_receive_currency_type: receiverCurrency,
               company_address_display: companyDetails.address,
               company_phone: companyDetails.phone,
+              residential_address: finalData.residential_address || finalData.custom_residential_address || finalData.address_display || customerAddress || '',
               docstatus: isCancelled ? 2 : 1,
             }}
           />

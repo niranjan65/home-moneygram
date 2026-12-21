@@ -82,7 +82,7 @@ export const PersonalInfoSection = ({ onUserDetailEdit }) => {
       </div>
 
       {/* ── Location Fields ───────────────────────────────────────── */}
-      <div>
+      <div id="field-country">
         <FieldLabel required icon={Globe}>Country</FieldLabel>
         <input type="hidden" {...register('country', { required: 'Please select a country' })} />
         {countryError ? (
@@ -106,7 +106,7 @@ export const PersonalInfoSection = ({ onUserDetailEdit }) => {
       </div>
 
       {locationFields.map(({ name, label, placeholder, rules }) => (
-        <div key={name}>
+        <div key={name} id={`field-${name}`}>
           <FieldLabel required>{label}</FieldLabel>
           <input
             type="text"

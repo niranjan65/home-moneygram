@@ -6,6 +6,7 @@ import { Summary } from '../components/exchange-new/Summary';
 import { SenderCard } from '../components/exchange-new/SenderCard';
 import { ReceiverForm } from '../components/exchange-new/ReceiverForm';
 import { ReviewStep } from '../components/exchange-new/ReviewStep';
+import { ExchangeProgressAccordionComponent as ExchangeProgressAccordion, exchangeProgressSections } from '../components/exchange-new/ExchangeProgressAccordion';
 import Navbar from '../components/layout/Navbar';
 import { TransferSuccessNew } from '../components/exchange-new/TransferSuccessNew';
 import { useERPFileUpload } from '../hooks/useERPFileUpload';
@@ -153,7 +154,8 @@ const MoneyExchangeNew = () => {
 
   const [progressInfo, setProgressInfo] = useState({
     completedCount: 0,
-    totalCount: 11,
+    totalCount: 0,
+    percent: 0,
     customerVerified: false,
     customerFirstInvalidField: 'first_name',
     cityDone: false,
@@ -162,13 +164,55 @@ const MoneyExchangeNew = () => {
     complianceDone: false,
     docsDone: false,
     fjdTotal: 0,
+    fieldFilledStates: {},
   });
 
   const scrollToSection = useCallback((type, fieldHint) => {
     let target = null;
     let focusInput = null;
 
-    if (type === 'amount') {
+    if (type === 'field') {
+      const fieldIdOverrides = {
+        toCurrency: 'field-toCurrency',
+        sendAmount: 'field-sendAmount',
+        flightNumber: 'field-flightNumber',
+        firstName: 'field-firstName',
+        middleName: 'field-middleName',
+        lastName: 'field-lastName',
+        secondLastName: 'field-secondLastName',
+        dateOfBirth: 'field-dateOfBirth',
+        country: 'field-country',
+        city: 'field-city',
+        oet_code: 'field-oetCode',
+        risk_level: 'field-riskLevel',
+        documents: 'exchange-documents',
+        rbf_purpose: 'rbf-compliance-section',
+        source_of_funds: 'rbf-compliance-section',
+        complianceDocs: 'field-complianceDocs',
+        customerImage: 'customer-photo-section',
+      };
+      const overrideId = fieldIdOverrides[fieldHint];
+      target =
+        (overrideId && document.getElementById(overrideId)) ||
+        document.getElementById(`field-${fieldHint}`) ||
+        document.querySelector(`[name="${fieldHint}"]`);
+      if (fieldHint === 'rbf_purpose' || fieldHint === 'source_of_funds') {
+        const selectEl = target?.querySelector(
+          fieldHint === 'rbf_purpose'
+            ? 'select[name="rbf_purpose"], select'
+            : 'select[name="source_of_funds"], select[name="rbf_source_of_funds"], select'
+        );
+        focusInput = selectEl || target?.querySelector('select, input, textarea');
+      } else if (fieldHint === 'documents' || fieldHint === 'complianceDocs') {
+        focusInput = target?.querySelector('input[type="file"], button');
+      } else if (fieldHint === 'customerImage') {
+        focusInput = target?.querySelector('button');
+      } else {
+        focusInput = target?.matches?.('select, input, textarea')
+          ? target
+          : target?.querySelector('select, input, textarea');
+      }
+    } else if (type === 'amount') {
       target = document.getElementById('field-sendAmount') || document.getElementById('section-currency-amount');
       focusInput = target?.querySelector('input[type="number"]') || target?.querySelector('input');
     } else if (type === 'customer') {
@@ -222,26 +266,42 @@ const MoneyExchangeNew = () => {
     setProgressInfo(prev => {
       const newCompleted = info?.completedCount ?? info?.requiredFieldsInfo?.completedCount ?? prev.completedCount;
       const newTotal = info?.totalCount ?? info?.requiredFieldsInfo?.totalCount ?? prev.totalCount;
-      if (
-        prev.completedCount === newCompleted &&
-        prev.totalCount === newTotal &&
-        prev.customerVerified === info.customerVerified &&
-        prev.customerFirstInvalidField === info.customerFirstInvalidField &&
-        prev.cityDone === info.cityDone &&
-        prev.ticketNumberDone === info.ticketNumberDone &&
-        prev.amountDone === info.amountDone &&
-        prev.complianceDone === info.complianceDone &&
-        prev.docsDone === info.docsDone &&
-        prev.fjdTotal === info.fjdTotal
-      ) {
-        return prev;
-      }
-      return {
+      // Extract per-field isFilled states from requiredFieldsInfo to propagate to progressInfo
+      const { requiredFieldsInfo } = info;
+      const newProgressInfo = {
         ...prev,
-        ...info,
         completedCount: newCompleted,
         totalCount: newTotal,
       };
+      const fieldFilledStates = {};
+      if (info?.fieldStates && typeof info.fieldStates === 'object') {
+        Object.assign(fieldFilledStates, info.fieldStates);
+      } else if (Array.isArray(requiredFieldsInfo?.fields)) {
+        requiredFieldsInfo.fields.forEach((f) => {
+          if (f?.fieldname) {
+            fieldFilledStates[f.fieldname] = Boolean(f.isFilled);
+          }
+        });
+      } else if (requiredFieldsInfo && typeof requiredFieldsInfo === 'object') {
+        Object.entries(requiredFieldsInfo).forEach(([key, val]) => {
+          if (typeof val === 'boolean') fieldFilledStates[key] = val;
+        });
+      }
+      newProgressInfo.fieldFilledStates = fieldFilledStates;
+      // Also preserve the boolean flags from progressInfo
+      newProgressInfo.customerVerified = info?.customerVerified ?? prev.customerVerified;
+      newProgressInfo.customerFirstInvalidField = info?.customerFirstInvalidField ?? prev.customerFirstInvalidField;
+      newProgressInfo.cityDone = info?.cityDone ?? prev.cityDone;
+      newProgressInfo.ticketNumberDone = info?.ticketNumberDone ?? prev.ticketNumberDone;
+      newProgressInfo.amountDone = info?.amountDone ?? prev.amountDone;
+      newProgressInfo.complianceDone = info?.complianceDone ?? prev.complianceDone;
+      newProgressInfo.complianceDocsRequired = info?.complianceDocsRequired ?? prev.complianceDocsRequired;
+      newProgressInfo.docsDone = info?.docsDone ?? prev.docsDone;
+      newProgressInfo.fjdTotal = info?.fjdTotal ?? prev.fjdTotal;
+      // Compute percent
+      const newPercent = newTotal > 0 ? Math.round((newCompleted / newTotal) * 100) : 0;
+      newProgressInfo.percent = newPercent;
+      return newProgressInfo;
     });
   }, []);
 
@@ -678,6 +738,7 @@ const MoneyExchangeNew = () => {
           .filter(Boolean)
           .join(' ');
 
+      // alert(JSON.stringify(apiPayload))
       const apiPayload = {
         data: {
           verification_id_type: transferPayload.idType,
@@ -729,6 +790,7 @@ const MoneyExchangeNew = () => {
 
           customer_request_reference: transferPayload.request_reference || null,
           rbf_purpose: transferPayload.rbf_purpose || null,
+          purposeOfTransaction: transferPayload.rbf_purpose || null,
           rbf_documents: transferPayload.rbf_documents || [],
           nationality: transferPayload.nationality || null,
           nationality_type: transferPayload.nationality_type || null,
@@ -744,16 +806,17 @@ const MoneyExchangeNew = () => {
           passport_endorsement_completed: transferPayload.passport_endorsement_completed ? 1 : 0,
           tf_form_reference: transferPayload.tf_form_reference || null,
           sanctions_acknowledged_references: transferPayload.sanctions_acknowledged_references || "",
+          sanction_list_id: transferPayload.sanction_list_id || null,
+          sanction_remarks: transferPayload.sanction_remarks || "",
           tin_number: transferPayload.tinNumber || null,
           risk_level: transferPayload.risk_level || 'Low',
           remarks: transferPayload.remarks || '',
 
-          purposeOfTransaction: transferPayload.purposeOfTransaction,
           travelDate: transferPayload.travelDate,
           destination: transferPayload.destination,
           airwaysName: transferPayload.airwaysName,
           flightNumber: transferPayload.flightNumber,
-          ticket: ticketDocUrl || (typeof transferPayload.ticket === "string" ? transferPayload.ticket : null),
+          // ticket: ticketDocUrl || (typeof transferPayload.ticket === "string" ? transferPayload.ticket : null),
 
           denomination: denominationData,
 
@@ -1223,118 +1286,18 @@ const MoneyExchangeNew = () => {
                   </div>
 
                   {/* Ready to submit checklist card */}
-                  <div className="card" style={{ padding: "24px" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: "var(--text-label)", marginBottom: "8px" }}>
-                      <strong>Ready to submit</strong>
-                      <span style={{ color: "#4A5160" }}>
-                        {progressInfo.completedCount || 0} of {progressInfo.totalCount || 11}
-                      </span>
-                    </div>
-                    <div style={{ height: "8px", borderRadius: "8px", background: "#E3E6EB", marginBottom: "12px", overflow: "hidden" }}>
-                      <div
-                        style={{
-                          width: `${Math.min(100, Math.round(((progressInfo.completedCount || 0) / (progressInfo.totalCount || 11)) * 100))}%`,
-                          height: "8px",
-                          borderRadius: "8px",
-                          background: "#0B7A44",
-                          transition: "width .3s ease",
-                        }}
-                      />
-                    </div>
-                    <div
-                      className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => scrollToSection('amount')}
-                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('amount')}
-                      title="Jump to Amount and rate"
-                    >
-                      <span className={`dot ${progressInfo.amountDone ? "" : "o"}`}>
-                        {progressInfo.amountDone ? "✓" : ""}
-                      </span>
-                      <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Amount and rate</span>
-                    </div>
-                    <div
-                      className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => scrollToSection('customer', progressInfo.customerFirstInvalidField)}
-                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('customer', progressInfo.customerFirstInvalidField)}
-                      title="Jump to Customer Information"
-                    >
-                      <span className={`dot ${progressInfo.customerVerified ? "" : "o"}`}>
-                        {progressInfo.customerVerified ? "✓" : ""}
-                      </span>
-                      <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Customer Information</span>
-                    </div>
-                    <div
-                      className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => scrollToSection('customer', 'city')}
-                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('customer', 'city')}
-                      title="Jump to City / Province"
-                    >
-                      <span className={`dot ${progressInfo.cityDone ? "" : "o"}`}>
-                        {progressInfo.cityDone ? "✓" : ""}
-                      </span>
-                      <span className="group-hover:text-[#0B7A44] transition-colors font-medium">City / Province</span>
-                    </div>
-                    {(launchExchangeType || summary.exchangeType || 'BUY') === 'SELL' && (
-                      <div
-                        className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => scrollToSection('customer', 'flightNumber')}
-                        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('customer', 'flightNumber')}
-                        title="Jump to Ticket Number"
-                      >
-                        <span className={`dot ${progressInfo.ticketNumberDone ? "" : "o"}`}>
-                          {progressInfo.ticketNumberDone ? "✓" : ""}
-                        </span>
-                        <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Ticket Number</span>
-                      </div>
-                    )}
-                    <div
-                      className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => scrollToSection('compliance')}
-                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('compliance')}
-                      title="Jump to Purpose and source of funds"
-                    >
-                      <span className={`dot ${progressInfo.complianceDone ? "" : "o"}`}>
-                        {progressInfo.complianceDone ? "✓" : ""}
-                      </span>
-                      <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Purpose and source of funds</span>
-                    </div>
-                    <div
-                      className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => scrollToSection('documents')}
-                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('documents')}
-                      title="Jump to Supporting documents"
-                    >
-                      <span className={`dot ${progressInfo.docsDone ? "" : "o"}`}>
-                        {progressInfo.docsDone ? "✓" : ""}
-                      </span>
-                      <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Supporting document</span>
-                    </div>
-                    <div
-                      className="chk cursor-pointer select-none transition-all hover:bg-gray-50 p-1.5 -mx-1.5 rounded-lg flex items-center gap-2 group"
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => scrollToSection('photo')}
-                      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && scrollToSection('photo')}
-                      title="Jump to Customer photo"
-                    >
-                      <span className={`dot ${customerImageUrl || customerImageFile ? "" : "o"}`}>
-                        {customerImageUrl || customerImageFile ? "✓" : ""}
-                      </span>
-                      <span className="group-hover:text-[#0B7A44] transition-colors font-medium">Customer photo (optional)</span>
-                    </div>
-                  </div>
+                  <ExchangeProgressAccordion
+                    sections={exchangeProgressSections}
+                    onNavigate={({ fieldname }) => scrollToSection('field', fieldname)}
+                    exchangeType={launchExchangeType || summary.exchangeType || 'BUY'}
+                    progressInfo={{
+                      ...progressInfo,
+                      fieldFilledStates: {
+                        ...progressInfo.fieldFilledStates,
+                        customerImage: Boolean(customerImageUrl || customerImageFile),
+                      },
+                    }}
+                  />
                 </aside>
               )}
             </div>

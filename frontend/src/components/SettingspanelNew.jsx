@@ -916,26 +916,6 @@ export default function SettingsPanelNew() {
                   ))}
                 </div>
               </div>
-
-              {/* System Notice & Guidance Card */}
-              <div
-                className="card"
-                style={{
-                  padding: "20px",
-                  background: "var(--color-surface-alt)",
-                  borderColor: "var(--color-line)",
-                }}
-              >
-                <div className="flex items-start gap-3">
-                  <Info size={18} className="text-brand-600 shrink-0 mt-0.5" />
-                  <div className="text-xs text-muted leading-relaxed">
-                    <strong className="text-ink block mb-1">
-                      Multi-Counter Operations:
-                    </strong>
-                    Switching your active counter updates stock availability queries and transaction journaling for the current session. Always ensure your counter aligns with your physical cash drawer.
-                  </div>
-                </div>
-              </div>
             </aside>
           </div>
 

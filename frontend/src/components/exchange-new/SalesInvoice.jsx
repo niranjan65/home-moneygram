@@ -203,222 +203,124 @@ export const InvoiceDocument = ({ invoiceData }) => {
         : fmt(exRate, 4)
       : null;
 
+  const branchName = d.branch || d.warehouse || rows[0]?.warehouse || '—';
+  const cashierName = d.cashier || d.owner_full_name || d.owner || d.modified_by || '—';
+  const customerCountry = d.country || d.custom_country || d.nationality || '—';
+  const customerCityProvince = d.city || d.province || d.state || d.custom_city || d.custom_province || '—';
+  const companyEmail = d.company_email || 'info@mhmoneyexpress.com';
+
   return (
     <div id="invoice-print-area" className="bg-white font-sans text-slate-900 w-full p-6 print:p-4" style={{ fontSize: '12px' }}>
 
       {/* Print-specific styles to force single-page layout */}
       <style>{`
         @media print {
-          @page { size: A4; margin: 8mm; }
+          @page { size: A4; margin: 10mm; }
           body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           #invoice-print-area { font-size: 11px !important; }
         }
       `}</style>
 
-      {/* ── Header ─────────────────────────────────────────────────────────── */}
-      <div className={`flex justify-between items-start border-b-2 pb-4 mb-4 ${isCancelled ? 'border-red-200' : 'border-blue-100'}`}>
-        {/* Left: Company */}
-        <div className="space-y-2">
-          <div className="flex items-center gap-3">
-            <img
-              src={mhlogo}
-              alt="MH Logo"
-              className="h-10 w-auto object-contain"
-            />
-            <h1 className="text-lg font-black tracking-tight text-slate-900 uppercase">
-              {company}
-            </h1>
-          </div>
-          <div className="text-xs text-slate-600">
-            {d.company_address_display ? <div>{d.company_address_display}</div> : null}
-            {d.company_phone ? <div>Phone: {d.company_phone}</div> : null}
-          </div>
-        </div>
-
-        {/* Right: Invoice meta */}
-        <div className="text-right">
-          <h2 className={`text-2xl font-black mb-2 uppercase tracking-widest ${isCancelled ? 'text-red-600' : 'text-blue-600'}`}>
-            Invoice
-          </h2>
-          <div className="space-y-1 text-xs">
-            <div className="flex justify-end items-baseline gap-2">
-              <span className="font-bold text-slate-500">Invoice ID:</span>
-              <span className="font-bold text-slate-900 font-mono">{txnId}</span>
-            </div>
-            <div className="flex justify-end items-baseline gap-2">
-              <span className="font-bold text-slate-500">Date:</span>
-              <span className="font-medium text-slate-700">{postingDate}</span>
-            </div>
-            {postingTime ? (
-              <div className="flex justify-end items-baseline gap-2">
-                <span className="font-bold text-slate-500">Time:</span>
-                <span className="font-medium text-slate-700">{postingTime}</span>
-              </div>
-            ) : null}
-            {exchangeRateText && (
-              <div className="flex justify-end items-baseline gap-2">
-                <span className="font-bold text-slate-500">Exchange Rate:</span>
-                <span className="font-semibold text-slate-900 font-mono">{exchangeRateText}</span>
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {/* ── Customer & Details Grid ─────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 gap-4 mb-4">
-        {/* Customer info card */}
-        <div className="bg-slate-50 p-3.5 rounded-lg border border-slate-100 flex flex-col justify-between">
-          <div>
-            <h3 className="text-[10px] font-bold uppercase text-blue-600 mb-2.5 tracking-wider">
-              {d.supplier ? 'Supplier / Customer Information' : 'Customer Information'}
-            </h3>
-            <div className="space-y-1.5 text-xs">
-              <div className="grid grid-cols-[85px_1fr] items-baseline gap-2">
-                <span className="text-slate-500 font-medium">Name:</span>
-                <span className="font-semibold text-slate-900 break-words">{customerName}</span>
-              </div>
-              {customerId && customerId !== '—' && (
-                <div className="grid grid-cols-[85px_1fr] items-baseline gap-2">
-                  <span className="text-slate-500 font-medium">{d.supplier ? 'ID / Supplier:' : 'Customer ID:'}</span>
-                  <span className="font-semibold text-slate-900 font-mono break-words">{customerId}</span>
-                </div>
-              )}
-              {dob && (
-                <div className="grid grid-cols-[85px_1fr] items-baseline gap-2">
-                  <span className="text-slate-500 font-medium">Date of Birth:</span>
-                  <span className="font-semibold text-slate-900">{formatInvoiceDate(dob)}</span>
-                </div>
-              )}
-              <div className="grid grid-cols-[85px_1fr] items-baseline gap-2 min-w-0">
-                <span className="text-slate-500 font-medium shrink-0">Email:</span>
-                <span className="font-semibold text-slate-900 break-all [overflow-wrap:anywhere] min-w-0">
-                  {contactEmail || '—'}
-                </span>
-              </div>
-              <div className="grid grid-cols-[85px_1fr] items-baseline gap-2">
-                <span className="text-slate-500 font-medium">Mobile:</span>
-                <span className="font-semibold text-slate-900 break-words">{contactMobile || '—'}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Currency and Remarks */}
-        <div className="flex flex-col gap-2.5">
-          {/* Currency */}
-          <div className={`flex items-center justify-around p-2.5 rounded-lg border ${isCancelled ? 'bg-red-50/70 border-red-100' : 'bg-blue-50/70 border-blue-100'}`}>
-            <div className="text-center px-2">
-              <p className="text-[10px] uppercase font-bold text-slate-500 mb-0.5">Currency</p>
-              <p className="font-bold text-xs text-slate-900">{currency}</p>
-            </div>
-          </div>
-
-          {/* Dedicated Remarks card (hidden in Single Currency Mode) */}
-          {!singleItemMode && (
-            <div className="bg-slate-50 p-3 rounded-lg border border-slate-100 flex-1 flex flex-col justify-start min-h-[60px]">
-              <p className="text-[10px] font-bold uppercase text-slate-500 mb-1 tracking-wider">
-                Remarks
-              </p>
-              <p className="text-xs text-slate-700 italic break-words [overflow-wrap:anywhere] leading-relaxed">
-                {remarks && remarks !== 'No Remarks' ? remarks : <span className="text-slate-400 not-italic">No Remarks</span>}
-              </p>
-            </div>
+      {/* ── Header ── */}
+      <div className="flex justify-between items-start border-b border-slate-300 pb-3 mb-4">
+        <div>
+          <h1 className="text-lg font-bold tracking-tight text-slate-900 uppercase">
+            {company}
+          </h1>
+          <div className="text-xs text-slate-600 mt-0.5">{companyEmail}</div>
+          {d.company_address_display && (
+            <div className="text-xs text-slate-600">{d.company_address_display}</div>
           )}
         </div>
+        <img src={mhlogo} alt="MH Logo" className="h-9 w-auto object-contain" />
       </div>
 
-      {/* ── Items Table ────────────────────────────────────────────────────── */}
-      <div className="mb-4">
-        <table className="w-full text-left border-collapse">
+      {/* ── Summary Box ── */}
+      <div className="border border-slate-300 p-4 mb-4 flex justify-between items-stretch gap-4 bg-slate-50/40">
+        <div className="space-y-1 text-xs">
+          <div className="text-base font-bold text-slate-900 mb-1">
+            {isCancelled
+              ? 'Cancelled Transaction'
+              : isBuyTx
+                ? 'Foreign Currency Purchase'
+                : 'Foreign Currency Sale'}
+          </div>
+          <div><span className="font-semibold">Branch:</span> {branchName}</div>
+          <div><span className="font-semibold">Receipt No:</span> {txnId}</div>
+          <div><span className="font-semibold">Date:</span> {postingDate}</div>
+          <div><span className="font-semibold">Cashier:</span> {cashierName}</div>
+        </div>
+
+        <div className="bg-[#001a66] text-white px-6 py-4 flex flex-col justify-center items-end min-w-[200px]">
+          <div className="text-[11px] uppercase tracking-wider text-blue-100">
+            Total {currency} Amount
+          </div>
+          <div className="text-2xl font-bold mt-1">{fmt(roundedTotal)}</div>
+          <div className="text-[11px] text-blue-200 mt-1">
+            {rows.length} line {rows.length === 1 ? 'item' : 'items'}
+          </div>
+        </div>
+      </div>
+
+      {/* ── Transaction Details ── */}
+      <div className="border border-slate-300 p-4 mb-4">
+        <h2 className="text-sm font-bold text-slate-900 mb-2">Transaction Details</h2>
+        <table className="w-full border-collapse text-xs">
           <thead>
-            <tr className={`text-white text-[10px] uppercase tracking-wider ${isCancelled ? 'bg-red-700' : 'bg-slate-900'}`}>
-              <th className="p-2.5 rounded-tl-lg text-left">{singleItemMode ? 'Currency Exchange' : 'Currency Code with Denomination'}</th>
-              <th className={`p-2.5 ${singleItemMode ? 'text-right w-36' : 'text-center w-24'}`}>
-                {singleItemMode ? 'Exchanged Amount' : 'Qty'}
-              </th>
-              <th className="p-2.5 text-right w-36 rounded-tr-lg">{singleItemMode ? 'Amount Received' : `Amount (${currency})`}</th>
+            <tr className="bg-slate-100 border border-slate-300 text-left">
+              <th className="p-2 border-r border-slate-300 font-semibold">Currency</th>
+              <th className="p-2 border-r border-slate-300 font-semibold text-right">Amount</th>
+              <th className="p-2 border-r border-slate-300 font-semibold text-right">Rate</th>
+              <th className="p-2 font-semibold text-right">{currency} Amount</th>
             </tr>
           </thead>
-          <tbody className="text-xs">
-            {rows.map((row, i) => (
-              <tr key={i} className="border-b border-slate-100 hover:bg-slate-50 transition-colors">
-                <td className="p-2.5 font-medium text-left">
-                  {singleItemMode ? (isBuyTx ? `${row.code} → ${currency}` : `${currency} → ${row.code}`) : row.code}
+          <tbody>
+            {rows.map((row, idx) => (
+              <tr key={idx} className="border-x border-b border-slate-300">
+                <td className="p-2 border-r border-slate-300">
+                  <div className="font-bold text-slate-900">{row.code}</div>
+                  {row.name && row.name !== row.code && (
+                    <div className="text-[11px] text-slate-500">{row.name}</div>
+                  )}
                 </td>
-                <td className={`p-2.5 font-mono ${singleItemMode ? 'text-right font-semibold' : 'text-center'}`}>
-                  {singleItemMode
-                    ? (isBuyTx ? `${row.code} ${fmt(row.qty)}` : `${currency} ${fmt(roundedTotal)}`)
-                    : row.qty}
+                <td className="p-2 border-r border-slate-300 text-right">{fmt(row.qty)}</td>
+                <td className="p-2 border-r border-slate-300 text-right">
+                  {exRate && Number(exRate) > 0 ? fmt(exRate, 4) : fmt(row.rate, 4)}
                 </td>
-                <td className="p-2.5 text-right font-bold font-mono">
-                  {singleItemMode
-                    ? (isBuyTx ? `${currency} ${fmt(roundedTotal)}` : `${row.code} ${fmt(row.qty)}`)
-                    : fmt(row.amount)}
-                </td>
+                <td className="p-2 text-right font-medium">{fmt(row.amount)}</td>
               </tr>
             ))}
+            <tr className="border-x border-b border-slate-300 bg-slate-50 font-bold">
+              <td colSpan={3} className="p-2 border-r border-slate-300 text-right">
+                Total {currency} Amount
+              </td>
+              <td className="p-2 text-right">{fmt(roundedTotal)}</td>
+            </tr>
           </tbody>
         </table>
       </div>
 
-      {/* ── Totals & Taxes ─────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 gap-6 items-start mb-4">
-        <div />
-
-        {/* Summary */}
-        <div className="bg-slate-50 p-4 rounded-lg space-y-1.5 border border-slate-100">
-          {!singleItemMode && (
-            <div className="flex justify-between items-baseline text-xs">
-              <span className="text-slate-500 font-medium">Net Total:</span>
-              <span className="font-semibold text-slate-900 font-mono">{currency} {fmt(netTotal)}</span>
-            </div>
-          )}
-          {totalTaxes > 0 && (
-            <div className="flex justify-between items-baseline text-xs">
-              <span className="text-slate-500 font-medium">Taxes:</span>
-              <span className="font-semibold text-slate-900 font-mono">{currency} {fmt(totalTaxes)}</span>
-            </div>
-          )}
-          {discountAmount > 0 && (
-            <div className="flex justify-between items-baseline text-xs">
-              <span className="text-slate-500 font-medium">Discount:</span>
-              <span className="font-semibold text-slate-900 font-mono">-{currency} {fmt(discountAmount)}</span>
-            </div>
-          )}
-          <div className="h-px bg-slate-200 my-1" />
-          <div className="flex justify-between items-baseline text-sm font-black text-slate-900">
-            <span>Grand Total:</span>
-            <span className="font-mono">{currency} {fmt(singleItemMode ? roundedTotal : grandTotal)}</span>
+      {/* ── Customer Details ── */}
+      <div className="border border-slate-300 p-4">
+        <h2 className="text-sm font-bold text-slate-900 mb-2">Customer Details</h2>
+        <div className="border border-slate-300 grid grid-cols-2 text-xs">
+          <div className="p-2.5 border-r border-b border-slate-300">
+            <div className="text-[11px] text-slate-500">Customer Name</div>
+            <div className="font-bold text-slate-900 uppercase mt-0.5">{customerName}</div>
           </div>
-          {!singleItemMode && (
-            <div className="flex justify-between items-baseline text-xs font-bold text-slate-900 pt-0.5">
-              <span>Rounded Total:</span>
-              <span className={`font-mono ${isCancelled ? 'text-red-600' : 'text-blue-600'}`}>{currency} {fmt(roundedTotal)}</span>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* ── Footer ─────────────────────────────────────────────────────────── */}
-      <div className="border-t border-slate-200 pt-3 mt-4">
-        <div className="mb-3">
-          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-0.5">Total Amount in Words</p>
-          <p className="text-xs font-semibold text-slate-800 break-words leading-relaxed">{inWords || toWords(roundedTotal)}</p>
-        </div>
-        <div className="flex justify-between items-end text-slate-500">
-          <div className="space-y-0.5">
-            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Generated Date & Time</p>
-            <p className="text-[11px] text-slate-600 font-medium">{generatedAt}</p>
+          <div className="p-2.5 border-b border-slate-300">
+            <div className="text-[11px] text-slate-500">Phone</div>
+            <div className="font-bold text-slate-900 mt-0.5">{contactMobile || '—'}</div>
+          </div>
+          <div className="p-2.5 border-r border-slate-300">
+            <div className="text-[11px] text-slate-500">Country</div>
+            <div className="font-bold text-slate-900 uppercase mt-0.5">{customerCountry}</div>
+          </div>
+          <div className="p-2.5">
+            <div className="text-[11px] text-slate-500">City / Province</div>
+            <div className="font-bold text-slate-900 uppercase mt-0.5">{customerCityProvince}</div>
           </div>
         </div>
-      </div>
-
-      {/* Watermark */}
-      <div className="mt-4 text-center">
-        <p className="text-[10px] text-slate-300 uppercase tracking-widest">
-          This is a computer generated document.
-        </p>
       </div>
     </div>
   );

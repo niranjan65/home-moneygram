@@ -111,10 +111,10 @@ function parseFieldLimit(limits, fieldIdentifier, branch) {
       limits.global !== undefined
         ? limits.global
         : limits.global_money_field_limit !== undefined
-        ? limits.global_money_field_limit
-        : limits.limit !== undefined
-        ? limits.limit
-        : limits.max;
+          ? limits.global_money_field_limit
+          : limits.limit !== undefined
+            ? limits.limit
+            : limits.max;
 
     if (globalVal !== undefined && globalVal !== null) {
       const num = typeof globalVal === 'number' ? globalVal : parseFloat(globalVal);
@@ -152,7 +152,7 @@ export const CurrencyInput = React.forwardRef(({
   fieldLimits: propFieldLimits,
   branch: propBranch,
   disableFieldLimit = false,
-  ignoreLimits = false,
+  ignoreLimits = true,
   ...props
 }, ref) => {
   const { fieldLimits: hookFieldLimits } = useAppMoneyFieldLimit();
@@ -261,6 +261,7 @@ export const CurrencyInput = React.forwardRef(({
     const allowedKeys = [
       'Backspace',
       'Delete',
+      'F5',
       'ArrowLeft',
       'ArrowRight',
       'ArrowUp',
@@ -272,7 +273,7 @@ export const CurrencyInput = React.forwardRef(({
       'Escape',
     ];
     if (allowedKeys.includes(e.key)) return;
-    if ((e.ctrlKey || e.metaKey) && ['a', 'c', 'v', 'x', 'z', 'y'].includes(e.key.toLowerCase())) return;
+    if ((e.ctrlKey || e.metaKey) && ['a', 'c', 'v', 'x', 'z', 'y', 'r'].includes(e.key.toLowerCase())) return;
 
     if (e.key === '.') {
       if (!allowDecimals || String(value || '').includes('.')) {

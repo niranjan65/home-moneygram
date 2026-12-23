@@ -94,25 +94,14 @@ const MoneyExchangeNew = () => {
   const lastCustomerKeyRef = React.useRef(null);
 
   const [customerImageFile, setCustomerImageFile] = useState(null);
-  const [customerImageUrl, setCustomerImageUrl] = useState(() => {
-    return !startNewExchange ? (sessionStorage.getItem('exchangeCustomerImageUrl') || '') : '';
-  });
+  const [customerImageUrl, setCustomerImageUrl] = useState('');
   const [customerFound, setCustomerFound] = useState(false);
 
   const clearCustomerPhoto = useCallback(() => {
     customerImageFileRef.current = null;
     setCustomerImageFile(null);
     setCustomerImageUrl('');
-    sessionStorage.removeItem('exchangeCustomerImageUrl');
   }, []);
-
-  useEffect(() => {
-    if (customerImageUrl) {
-      sessionStorage.setItem('exchangeCustomerImageUrl', customerImageUrl);
-    } else {
-      sessionStorage.removeItem('exchangeCustomerImageUrl');
-    }
-  }, [customerImageUrl]);
 
   const handleCustomerChange = useCallback((custState) => {
     if (!custState) return;
@@ -808,6 +797,10 @@ const MoneyExchangeNew = () => {
           sanctions_acknowledged_references: transferPayload.sanctions_acknowledged_references || "",
           sanction_list_id: transferPayload.sanction_list_id || null,
           sanction_remarks: transferPayload.sanction_remarks || "",
+          address: transferPayload.address || "",
+          address_line_2: transferPayload.address_line_2 || "",
+          state: transferPayload.state || "",
+          postal_code: transferPayload.postal_code || "",
           tin_number: transferPayload.tinNumber || null,
           risk_level: transferPayload.risk_level || 'Low',
           remarks: transferPayload.remarks || '',

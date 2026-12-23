@@ -317,7 +317,7 @@ export const InvoiceDocument = ({ invoiceData }) => {
             <div className="font-bold text-slate-900 uppercase mt-0.5">{customerCountry}</div>
           </div>
           <div className="p-2.5">
-            <div className="text-[11px] text-slate-500">City / Province</div>
+            <div className="text-[11px] text-slate-500">City</div>
             <div className="font-bold text-slate-900 uppercase mt-0.5">{customerCityProvince}</div>
           </div>
         </div>

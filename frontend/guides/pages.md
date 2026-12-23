@@ -478,3 +478,27 @@ The application serves as the primary Point of Sale (POS), Forex Dealing, and Re
 - **Component File:** `apps/home/frontend/src/components/common/TransactionTabBar.jsx`
 - **Purpose:** Shared navigation tab bar across all transaction pages (Buy forex, Sell forex, Transfer money, Dealer exchange, and Vault/Branch transfer).
 - **Active Usage:** Used on `/exchange-new`, `/dealer-exchange`, and `/money-transfer-new`.
+
+
+---
+
+## Sidebar Customer Photo Behavior (`MoneyExchangeNew`, `MoneyTransferNew`, `DealerExchange`)
+
+- **`MoneyExchangeNew.jsx` & `MoneyTransferNew.jsx`:** Both pages render `CustomerPhotoCard` in the right sidebar. `customerImageUrl` is kept in React state only (not persisted in `sessionStorage` or `localStorage`), so a page refresh starts with an empty photo field.
+  - **Existing user selected with photo:** Sets `customerImageUrl` to the customer's photo.
+  - **Selected user changed to another existing user without photo:** Clears `customerImageUrl` and `customerImageFile`.
+  - **Form cleared / New transaction:** Clears the customer photo.
+  - **Transaction completed:** Clears the customer photo.
+- **`DealerExchange.jsx`:** Does not include a `CustomerPhotoCard` / customer photo section in the right sidebar.
+
+---
+
+## Existing Customer Address Loading (`MoneyTransferNew`, `MoneyExchangeNew`)
+
+- **`MoneyTransferNew.jsx` & `MoneyExchangeNew.jsx` (`ReceiverForm.jsx`):** When an existing customer is selected, both pages check the `Customer` DocType fields first and fall back to the linked **`Address`** DocType (via `customer.customer_primary_address`, or by querying `Address` through `Dynamic Link` for the customer):
+  - `address` ← `address_line1`
+  - `address_line2` / `address_line_2` ← `address_line2`
+  - `city` ← `city`
+  - `stateprovince` / `state` ← `state`
+  - `postal_code` ← `pincode`
+  - `country` ← `country`

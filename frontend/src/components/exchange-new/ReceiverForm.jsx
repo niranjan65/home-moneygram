@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
+import axios from 'axios';
 import { SanctionMatchModal } from '../sanctions/SanctionMatchModal';
 import { createPortal } from 'react-dom';
 import DocumentUploadTable from './DocumentUploadTable';
@@ -69,6 +70,10 @@ export const ReceiverForm = ({
       remarks: initialData?.remarks || '',
       sanction_list_id: initialData?.sanction_list_id || '',
       sanction_remarks: initialData?.sanction_remarks || '',
+      address: initialData?.address || '',
+      address_line_2: initialData?.address_line_2 || '',
+      state: initialData?.state || '',
+      postal_code: initialData?.postal_code || '',
       id_issue_date: initialData?.id_issue_date || null,
       id_expiry_date: initialData?.id_expiry_date || null,
       rbf_purpose: initialData?.rbf_purpose || '',
@@ -494,7 +499,22 @@ export const ReceiverForm = ({
               k === 'exchangeType' ||
               k === 'exchange_type' ||
               k === 'transfer_type' ||
-              k === 'transaction_type'
+              k === 'transaction_type' ||
+              k === 'nationality' ||
+              k === 'nationality_type' ||
+              k === 'other_nationality' ||
+              k === 'residency_status' ||
+              k === 'rbf_purpose' ||
+              k === 'source_of_funds' ||
+              k === 'rbf_approval' ||
+              k === 'rbf_documents' ||
+              k === 'rbf_beneficiary_reference' ||
+              k === 'rbf_student_reference' ||
+              k === 'rbf_family_reference' ||
+              k === 'rbf_invoice_reference' ||
+              k === 'passport_endorsed' ||
+              k === 'tf_form_reference' ||
+              k === 'purposeOfTransaction'
             ) {
               return;
             }
@@ -525,6 +545,16 @@ export const ReceiverForm = ({
     if (custState?.customer) {
       setCurrentCustomer(custState.customer);
       const cust = custState.customer;
+      const custEmail = cust.email_id || cust.contact_email_id || '';
+      if (custEmail) {
+        methods.setValue('email', custEmail, { shouldValidate: true, shouldDirty: true });
+      }
+      if (cust.custom_tin_number) {
+        methods.setValue('tinNumber', cust.custom_tin_number, { shouldValidate: true, shouldDirty: true });
+      }
+      if (['Low', 'Medium', 'High'].includes(cust.custom_risk_level)) {
+        methods.setValue('risk_level', cust.custom_risk_level, { shouldValidate: true, shouldDirty: true });
+      }
       const doc = cust.custom_government_document || '';
       if (doc) {
         const docUrl = doc.startsWith('http') ? doc : `/${doc.replace(/^\/+/, '')}`;
@@ -548,6 +578,49 @@ export const ReceiverForm = ({
 
       const activeExchangeType = methods.getValues('exchangeType') || exchangeType || 'BUY';
       await applyCustomerTransactionPrefill(cust, activeExchangeType);
+
+      // Fetch linked Address DocType if available
+      try {
+        let linkedAddress = null;
+        if (cust.customer_primary_address) {
+          const addrRes = await axios.get(`/api/resource/Address/${encodeURIComponent(cust.customer_primary_address)}`);
+          linkedAddress = addrRes.data?.data || null;
+        } else if (cust.name) {
+          const addrListRes = await axios.get('/api/resource/Address', {
+            params: {
+              filters: JSON.stringify([
+                ['Dynamic Link', 'link_doctype', '=', 'Customer'],
+                ['Dynamic Link', 'link_name', '=', cust.name],
+              ]),
+              fields: JSON.stringify(['name', 'address_line1', 'address_line2', 'city', 'state', 'pincode', 'country']),
+              limit_page_length: 1,
+            },
+          });
+          linkedAddress = addrListRes.data?.data?.[0] || null;
+        }
+        if (linkedAddress) {
+          if (linkedAddress.address_line1 && !methods.getValues('address')) {
+            methods.setValue('address', linkedAddress.address_line1, { shouldValidate: true, shouldDirty: true });
+          }
+          if (linkedAddress.address_line2 && !methods.getValues('address_line_2')) {
+            methods.setValue('address_line_2', linkedAddress.address_line2, { shouldValidate: true, shouldDirty: true });
+          }
+          if (linkedAddress.city && !methods.getValues('city')) {
+            methods.setValue('city', linkedAddress.city, { shouldValidate: true, shouldDirty: true });
+          }
+          if (linkedAddress.state && !methods.getValues('state')) {
+            methods.setValue('state', linkedAddress.state, { shouldValidate: true, shouldDirty: true });
+          }
+          if (linkedAddress.pincode && !methods.getValues('postal_code')) {
+            methods.setValue('postal_code', linkedAddress.pincode, { shouldValidate: true, shouldDirty: true });
+          }
+          if (linkedAddress.country && !methods.getValues('country')) {
+            methods.setValue('country', linkedAddress.country, { shouldValidate: true, shouldDirty: true });
+          }
+        }
+      } catch (addrErr) {
+        console.warn('⚠️ Could not fetch linked Address for customer:', addrErr);
+      }
     } else if (custState?.customerFound === false) {
       setCurrentCustomer(null);
     }
@@ -1060,6 +1133,10 @@ export const ReceiverForm = ({
       remarks: data.remarks || '',
       sanction_list_id: data.sanction_list_id || '',
       sanction_remarks: data.sanction_remarks || '',
+      address: data.address || '',
+      address_line_2: data.address_line_2 || '',
+      state: data.state || '',
+      postal_code: data.postal_code || '',
       id_issue_date: data.id_issue_date ? formatDate(data.id_issue_date) : null,
       id_expiry_date: data.id_expiry_date ? formatDate(data.id_expiry_date) : null,
       selectedCustomer: currentCustomer,
@@ -1452,6 +1529,44 @@ export const ReceiverForm = ({
                 <p className="text-caption text-muted">Occupation, country and contact address</p>
               </div>
               <PersonalInfoSection />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <FieldLabel>Address</FieldLabel>
+                  <input
+                    type="text"
+                    placeholder="Street address"
+                    {...methods.register('address')}
+                    className={fieldCls(methods.formState.errors.address)}
+                  />
+                </div>
+                <div>
+                  <FieldLabel>Address Line 2</FieldLabel>
+                  <input
+                    type="text"
+                    placeholder="Apartment, suite, unit, etc."
+                    {...methods.register('address_line_2')}
+                    className={fieldCls(methods.formState.errors.address_line_2)}
+                  />
+                </div>
+                <div>
+                  <FieldLabel>State / Province</FieldLabel>
+                  <input
+                    type="text"
+                    placeholder="State / Province"
+                    {...methods.register('state')}
+                    className={fieldCls(methods.formState.errors.state)}
+                  />
+                </div>
+                <div>
+                  <FieldLabel>Pin Code</FieldLabel>
+                  <input
+                    type="text"
+                    placeholder="Pin code"
+                    {...methods.register('postal_code')}
+                    className={fieldCls(methods.formState.errors.postal_code)}
+                  />
+                </div>
+              </div>
             </div>
 
             {/* Divider */}

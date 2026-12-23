@@ -126,10 +126,10 @@ function downloadExcel(filename, headers, rows, sheetTitle = "Report") {
     const bodyRows = rows
         .map((row) => {
             const cells = headers
-                .map((h) => {
+                .map((h, colIdx) => {
                     const key = typeof h === "object" ? (h.key || h.fieldname) : h;
                     const accessor = typeof h === "object" ? h.accessor : null;
-                    let val = accessor ? accessor(row) : row[key];
+                    let val = accessor ? accessor(row) : Array.isArray(row) ? row[colIdx] : row[key];
                     const isNum =
                         typeof val === "number" ||
                         (!isNaN(parseFloat(val)) &&
@@ -2656,7 +2656,7 @@ function TransactionsTab({ warehouse, loginUser }) {
                                         type="button"
                                         onClick={() => {
                                             setSelectedOetCodes([]);
-                                            setPage(1);
+                                            setCurrentPage(1);
                                         }}
                                         className="text-[11px] font-semibold text-[#E00000] hover:underline cursor-pointer"
                                     >
@@ -2684,7 +2684,7 @@ function TransactionsTab({ warehouse, loginUser }) {
                                                             ? prev.filter((c) => c !== code)
                                                             : [...prev, code]
                                                     );
-                                                    setPage(1);
+                                                    setCurrentPage(1);
                                                 }}
                                                 className="mt-0.5 rounded border-gray-300 text-[#E00000] focus:ring-[#E00000]/30"
                                             />
@@ -3045,11 +3045,16 @@ function RegisterDayEndTab({ warehouse, warehouses = [], cashCounterManager = fa
 
     const handleExportCSV = () => {
         const { headers, rows } = buildRegisterExport();
-        exportToCSV(`Day_End_Report_${fromDate}_to_${toDate}`, headers, rows);
+        downloadCSV(`Day_End_Report_${fromDate}_to_${toDate}`, headers, rows);
     };
     const handleExportExcel = () => {
         const { headers, rows } = buildRegisterExport();
-        exportToExcel(`Day_End_Report_${fromDate}_to_${toDate}`, `Day End Report (${fromDate} to ${toDate})`, headers, rows);
+        downloadExcel(
+            `Day_End_Report_${fromDate}_to_${toDate}`,
+            headers,
+            rows,
+            `Day End Report (${fromDate} to ${toDate})`
+        );
     };
     const handleExportPDF = () => {
         const { headers, rows } = buildRegisterExport();
@@ -4861,7 +4866,7 @@ function TransactionsReportTab({ warehouse, loginUser }) {
                                         type="button"
                                         onClick={() => {
                                             setSelectedOetCodes([]);
-                                            setPage(1);
+                                            setCurrentPage(1);
                                         }}
                                         className="text-[11px] font-semibold text-[#E00000] hover:underline cursor-pointer"
                                     >
@@ -4889,7 +4894,7 @@ function TransactionsReportTab({ warehouse, loginUser }) {
                                                             ? prev.filter((c) => c !== code)
                                                             : [...prev, code]
                                                     );
-                                                    setPage(1);
+                                                    setCurrentPage(1);
                                                 }}
                                                 className="mt-0.5 rounded border-gray-300 text-[#E00000] focus:ring-[#E00000]/30"
                                             />

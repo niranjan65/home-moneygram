@@ -2440,8 +2440,12 @@ const MoneyTransferNew = () => {
       custom_government_id: govIdType || "",
       government_id_type: govIdType || "",
       government_id_number: govIdNumber || "",
-      country: c.custom_country || "",
-      city: c.custom_city || "",
+      country: c.custom_country || c.address_country || "",
+      city: c.custom_city || c.address_city || "",
+      address: c.address_line1 || "",
+      address_line_2: c.address_line2 || "",
+      state: c.address_state || c.custom_id_issue_stateprovince || c.custom_state_province || "",
+      postal_code: c.address_pincode || "",
       stateprovince: c.custom_id_issue_stateprovince || c.custom_state_province || "",
       email: c.email_id || c.custom_email || "",
       occupation: c.custom_occupation || "",
@@ -2485,6 +2489,27 @@ const MoneyTransferNew = () => {
       const customer = fullResponse?.data || fullResponse;
 
       if (customer?.name) {
+        let linkedAddress = null;
+        try {
+          if (customer.customer_primary_address) {
+            const addrRes = await axios.get(`/api/resource/Address/${encodeURIComponent(customer.customer_primary_address)}`);
+            linkedAddress = addrRes.data?.data || null;
+          } else {
+            const addrListRes = await axios.get("/api/resource/Address", {
+              params: {
+                filters: JSON.stringify([
+                  ["Dynamic Link", "link_doctype", "=", "Customer"],
+                  ["Dynamic Link", "link_name", "=", customer.name],
+                ]),
+                fields: JSON.stringify(["name", "address_line1", "address_line2", "city", "state", "pincode", "country"]),
+                limit_page_length: 1,
+              },
+            });
+            linkedAddress = addrListRes.data?.data?.[0] || null;
+          }
+        } catch (addrErr) {
+          console.warn("⚠️ Could not fetch linked Address for customer:", addrErr);
+        }
         setCustomerFound(true);
         setCustomerLookupDone(true);
         const resolvedId = customer.custom_customer_id || customer.customer_id || customer.name || custId;
@@ -2564,23 +2589,33 @@ const MoneyTransferNew = () => {
             country:
               customer.custom_country ||
               customer.country ||
+              linkedAddress?.country ||
               "",
             address:
               customer.custom_address ||
               customer.address ||
+              linkedAddress?.address_line1 ||
+              "",
+            address_line2:
+              customer.custom_address_line2 ||
+              customer.address_line2 ||
+              linkedAddress?.address_line2 ||
               "",
             city:
               customer.custom_city ||
               customer.city ||
+              linkedAddress?.city ||
               "",
             stateprovince:
               customer.custom_state_province ||
               customer.custom_stateprovince ||
               customer.stateprovince ||
+              linkedAddress?.state ||
               "",
             postal_code:
               customer.custom_postal_code ||
               customer.postal_code ||
+              linkedAddress?.pincode ||
               "",
             email:
               customer.custom_email ||
@@ -2760,6 +2795,28 @@ const MoneyTransferNew = () => {
         if (customer?.name) {
           console.log("✅ CUSTOMER FOUND:", customer);
 
+          let linkedAddress = null;
+          try {
+            if (customer.customer_primary_address) {
+              const addrRes = await axios.get(`/api/resource/Address/${encodeURIComponent(customer.customer_primary_address)}`);
+              linkedAddress = addrRes.data?.data || null;
+            } else {
+              const addrListRes = await axios.get("/api/resource/Address", {
+                params: {
+                  filters: JSON.stringify([
+                    ["Dynamic Link", "link_doctype", "=", "Customer"],
+                    ["Dynamic Link", "link_name", "=", customer.name],
+                  ]),
+                  fields: JSON.stringify(["name", "address_line1", "address_line2", "city", "state", "pincode", "country"]),
+                  limit_page_length: 1,
+                },
+              });
+              linkedAddress = addrListRes.data?.data?.[0] || null;
+            }
+          } catch (addrErr) {
+            console.warn("⚠️ Could not fetch linked Address for customer:", addrErr);
+          }
+
           setCustomerFound(true);
           setCustomerLookupDone(true);
 
@@ -2888,18 +2945,28 @@ const MoneyTransferNew = () => {
             country:
               customer.custom_country ||
               customer.country ||
+              linkedAddress?.country ||
               prev.country ||
               "",
 
             address:
               customer.custom_address ||
               customer.address ||
+              linkedAddress?.address_line1 ||
               prev.address ||
+              "",
+
+            address_line2:
+              customer.custom_address_line2 ||
+              customer.address_line2 ||
+              linkedAddress?.address_line2 ||
+              prev.address_line2 ||
               "",
 
             city:
               customer.custom_city ||
               customer.city ||
+              linkedAddress?.city ||
               prev.city ||
               "",
 
@@ -2907,7 +2974,15 @@ const MoneyTransferNew = () => {
               customer.custom_state_province ||
               customer.custom_stateprovince ||
               customer.stateprovince ||
+              linkedAddress?.state ||
               prev.stateprovince ||
+              "",
+
+            postal_code:
+              customer.custom_postal_code ||
+              customer.postal_code ||
+              linkedAddress?.pincode ||
+              prev.postal_code ||
               "",
 
             postal_code:

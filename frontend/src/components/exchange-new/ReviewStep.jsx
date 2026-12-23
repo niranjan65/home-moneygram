@@ -751,6 +751,19 @@ export const ReviewStep = ({
             </div>
           </SummaryGroupCard>
 
+          {(data.address || data.address_line_2 || data.city || data.state || data.postal_code || data.country) && (
+            <SummaryGroupCard title="Address Details">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <SummaryInfoItem label="Address" value={data.address || '—'} />
+                <SummaryInfoItem label="Address Line 2" value={data.address_line_2 || '—'} />
+                <SummaryInfoItem label="City" value={data.city || '—'} />
+                <SummaryInfoItem label="State / Province" value={data.state || '—'} />
+                <SummaryInfoItem label="Pin Code" value={data.postal_code || '—'} />
+                <SummaryInfoItem label="Country" value={data.country || '—'} />
+              </div>
+            </SummaryGroupCard>
+          )}
+
           {data.sanction_list_id && (
             <SummaryGroupCard title="UN Sanction List">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
